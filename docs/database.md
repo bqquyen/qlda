@@ -1,0 +1,315 @@
+# Database Design — HRM A Choén
+
+## 1. ERD (Mermaid)
+
+```mermaid
+erDiagram
+    users ||--o{ employees : "has one"
+    roles ||--o{ users : "has many"
+    stores ||--o{ employees : "has many"
+    stores ||--o{ work_schedules : "has many"
+    stores ||--o{ shifts : "has many"
+    positions ||--o{ employees : "has many"
+    positions ||--o{ shifts : "has many"
+    employees ||--o{ work_schedules : "has many"
+    employees ||--o{ attendances : "has many"
+    employees ||--o{ leave_requests : "has many"
+    employees ||--o{ shift_exchange_requests : "has many"
+    employees ||--o{ payrolls : "has many"
+    shifts ||--o{ work_schedules : "has many"
+    shifts ||--o{ attendances : "has many"
+    work_schedules ||--o{ attendances : "has one"
+    leave_requests ||--o{ users : "approved by"
+    shift_exchange_requests ||--o{ users : "approved by"
+    payroll_periods ||--o{ payrolls : "has many"
+    payrolls ||--o{ payroll_details : "has many"
+    users ||--o{ notifications : "has many"
+    users ||--o{ audit_logs : "has many"
+```
+
+## 2. Danh sách bảng chi tiết
+
+### users
+Lưu thông tin tài khoản đăng nhập và authentication.
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|-----|------|-----------|-------|
+| id | int | PK, AI | |
+| name | varchar(100) | | Họ tên |
+| email | varchar(150) | UK, unique | Email đăng nhập |
+| password | varchar(255) | | Hash bcrypt |
+| role_id | int | FK → roles | Vai trò |
+| remember_token | varchar(100) | | |
+| email_verified_at | timestamp | | |
+| created_at, updated_at | timestamp | | |
+| deleted_at | timestamp | Soft delete | |
+
+### roles
+Vai trò hệ thống: ADMIN, MANAGER, EMPLOYEE.
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|-----|------|-----------|-------|
+| id | int | PK, AI | |
+| name | varchar(50) | UK | Tên vai trò |
+| slug | varchar(50) | UK | Mã slug (admin, manager, employee) |
+| description | text | | Mô tả |
+| created_at, updated_at | timestamp | | |
+
+### stores
+Thông tin các cửa hàng A Choén.
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|-----|------|-----------|-------|
+| id | int | PK, AI | |
+| name | varchar(150) | | Tên cửa hàng |
+| address | varchar(255) | | Địa chỉ |
+| phone | varchar(20) | | Số điện thoại |
+| email | varchar(150) | | Email liên hệ |
+| manager_name | varchar(100) | | Tên người quản lý |
+| is_active | boolean | default true | Trạng thái hoạt động |
+| created_at, updated_at | timestamp | | |
+| deleted_at | timestamp | Soft delete | |
+
+### positions
+Chức vụ: quản lý, phục vụ, thu ngân, đầu bếp, phụ bếp...
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|-----|------|-----------|-------|
+| id | int | PK, AI | |
+| name | varchar(100) | UK | Tên chức vụ |
+| code | varchar(20) | UK | Mã chức vụ |
+| base_salary | decimal(15,0) | | Mức lương cơ bản (VND) |
+| hourly_rate | decimal(15,0) | | Mức lương theo giờ (VND) |
+| description | text | | Mô tả |
+| is_active | boolean | default true | |
+| created_at, updated_at | timestamp | | |
+| deleted_at | timestamp | Soft delete | |
+
+### employees
+Hồ sơ nhân viên, liên kết user, store, position.
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|-----|------|-----------|-------|
+| id | int | PK, AI | |
+| user_id | int | FK → users, UK | Tài khoản đăng nhập |
+| store_id | int | FK → stores | Cửa hàng thuộc về |
+| position_id | int | FK → positions | Chức vụ |
+| employee_code | varchar(20) | UK | Mã nhân viên |
+| phone | varchar(20) | | Số điện thoại |
+| address | varchar(255) | | Địa chỉ |
+| date_of_birth | date | | Ngày sinh |
+| hire_date | date | | Ngày vào làm |
+| is_active | boolean | default true | Trạng thái làm việc |
+| created_at, updated_at | timestamp | | |
+| deleted_at | timestamp | Soft delete | |
+
+### shifts
+Ca làm việc: sáng, chiều, tối, tùy chỉnh.
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|-----|------|-----------|-------|
+| id | int | PK, AI | |
+| store_id | int | FK → stores | Cửa hàng |
+| position_id | int | FK → positions | Chức vụ áp dụng (tùy chọn) |
+| name | varchar(100) | | Tên ca (ca sáng, ca chiều...) |
+| code | varchar(20) | UK | Mã ca |
+| start_time | time | | Giờ bắt đầu |
+| end_time | time | | Giờ kết thúc |
+| break_minutes | int | default 0 | Thời gian nghỉ (phút) |
+| is_active | boolean | default true | |
+| created_at, updated_at | timestamp | | |
+| deleted_at | timestamp | Soft delete | |
+
+### work_schedules
+Lịch làm việc cụ thể của nhân viên trong ngày.
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|-----|------|-----------|-------|
+| id | int | PK, AI | |
+| employee_id | int | FK → employees | Nhân viên |
+| shift_id | int | FK → shifts | Ca được phân công |
+| store_id | int | FK → stores | Cửa hàng |
+| work_date | date | | Ngày làm việc |
+| check_in_time | time | | Giờ check-in dự kiến |
+| check_out_time | time | | Giờ check-out dự kiến |
+| status | varchar(20) | | scheduled, completed, absent, ... |
+| notes | text | | Ghi chú |
+| created_at, updated_at | timestamp | | |
+
+Index unique: (employee_id, work_date) — một nhân viên một lịch trong ngày.
+
+### attendances
+Lưu thực tế chấm công.
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|-----|------|-----------|-------|
+| id | int | PK, AI | |
+| employee_id | int | FK → employees | |
+| work_schedule_id | int | FK → work_schedules | |
+| shift_id | int | FK → shifts | |
+| check_in_at | datetime | | Thời gian check-in thực tế |
+| check_out_at | datetime | | Thời gian check-out thực tế |
+| late_minutes | int | default 0 | Phút đi muộn |
+| early_leave_minutes | int | default 0 | Phút về sớm |
+| overtime_minutes | int | default 0 | Phút tăng ca |
+| status | varchar(20) | | present, late, early_leave, absent, overtime |
+| notes | text | | Ghi chú |
+| created_at, updated_at | timestamp | | |
+
+### leave_requests
+Yêu cầu nghỉ phép.
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|-----|------|-----------|-------|
+| id | int | PK, AI | |
+| employee_id | int | FK → employees | |
+| approved_by_id | int | FK → users (nullable) | Người phê duyệt |
+| leave_type | varchar(50) | | annual, sick, personal, ... |
+| start_date | date | | Ngày bắt đầu |
+| end_date | date | | Ngày kết thúc |
+| total_days | int | | Tổng số ngày |
+| reason | text | | Lý do |
+| status | varchar(20) | | pending, approved, rejected |
+| admin_note | text | | Ghi chú admin |
+| created_at, updated_at | timestamp | | |
+| deleted_at | timestamp | Soft delete | |
+
+### shift_exchange_requests
+Yêu cầu đổi ca.
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|-----|------|-----------|-------|
+| id | int | PK, AI | |
+| from_employee_id | int | FK → employees | Người muốn đổi |
+| to_employee_id | int | FK → employees | Người được mời đổi |
+| work_schedule_id | int | FK → work_schedules | Lịch làm muốn đổi |
+| approved_by_id | int | FK → users (nullable) | |
+| reason | text | | Lý do |
+| status | varchar(20) | | pending, approved, rejected |
+| admin_note | text | | |
+| created_at, updated_at | timestamp | | |
+| deleted_at | timestamp | Soft delete | |
+
+### payroll_periods
+Kỳ lương.
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|-----|------|-----------|-------|
+| id | int | PK, AI | |
+| name | varchar(100) | | Tên kỳ (Tháng 10/2024) |
+| start_date | date | | Ngày bắt đầu |
+| end_date | date | | Ngày kết thúc |
+| status | varchar(20) | | open, closed, locked |
+| created_at, updated_at | timestamp | | |
+
+### payrolls
+Bảng lương từng nhân viên trong kỳ.
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|-----|------|-----------|-------|
+| id | int | PK, AI | |
+| payroll_period_id | int | FK → payroll_periods | |
+| employee_id | int | FK → employees | |
+| base_salary | decimal(15,0) | | Lương cơ bản |
+| overtime_pay | decimal(15,0) | default 0 | Tiền tăng ca |
+| allowances | decimal(15,0) | default 0 | Phụ cấp |
+| deductions | decimal(15,0) | default 0 | Khấu trừ |
+| total_salary | decimal(15,0) | | Tổng lương |
+| status | varchar(20) | | draft, confirmed, paid |
+| created_at, updated_at | timestamp | | |
+
+Unique: (payroll_period_id, employee_id) — không tính lương trùng.
+
+### payroll_details
+Chi tiết bảng lương.
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|-----|------|-----------|-------|
+| id | int | PK, AI | |
+| payroll_id | int | FK → payrolls | |
+| description | varchar(200) | | Mô tả khoản |
+| amount | decimal(15,0) | | Số tiền |
+| type | varchar(20) | | earning, deduction |
+| created_at, updated_at | timestamp | | |
+
+### notifications
+Thông báo trong hệ thống.
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|-----|------|-----------|-------|
+| id | int | PK, AI | |
+| user_id | int | FK → users | Người nhận |
+| title | varchar(200) | | Tiêu đề |
+| content | text | | Nội dung |
+| type | varchar(50) | | info, warning, success, error |
+| is_read | boolean | default false | |
+| action_url | varchar(255) | | Link hành động |
+| created_at, updated_at | timestamp | | |
+
+### audit_logs
+Nhật ký thao tác quản trị.
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|-----|------|-----------|-------|
+| id | int | PK, AI | |
+| user_id | int | FK → users | Người thực hiện |
+| action | varchar(100) | | create, update, delete, approve, ... |
+| table_name | varchar(100) | | Bảng bị tác động |
+| record_id | int | | ID bản ghi |
+| old_values | json | | Giá trị cũ |
+| new_values | json | | Giá trị mới |
+| ip_address | varchar(45) | | IP người thực hiện |
+| created_at | timestamp | | |
+
+## 3. Index và Unique Constraints
+
+| Bảng | Index/Unique | Cột |
+|------|-------------|-----|
+| users | UNIQUE | email |
+| users | INDEX | role_id |
+| roles | UNIQUE | name, slug |
+| stores | INDEX | is_active |
+| positions | UNIQUE | name, code |
+| employees | UNIQUE | employee_code, user_id |
+| employees | INDEX | store_id, position_id, is_active |
+| shifts | UNIQUE | code |
+| shifts | INDEX | store_id, is_active |
+| work_schedules | UNIQUE | employee_id, work_date |
+| work_schedules | INDEX | store_id, work_date, shift_id |
+| attendances | INDEX | employee_id, work_schedule_id, shift_id |
+| leave_requests | INDEX | employee_id, status |
+| shift_exchange_requests | INDEX | from_employee_id, to_employee_id, status |
+| payrolls | UNIQUE | payroll_period_id, employee_id |
+| payrolls | INDEX | payroll_period_id, status |
+| notifications | INDEX | user_id, is_read |
+| audit_logs | INDEX | user_id, created_at, table_name |
+
+## 4. Referential Integrity
+
+Tất cả foreign key sử dụng `ON DELETE CASCADE` hoặc `ON DELETE RESTRICT` tùy mức độ quan trọng:
+- `users.role_id` → `roles.id`: RESTRICT
+- `employees.user_id` → `users.id`: CASCADE
+- `employees.store_id` → `stores.id`: RESTRICT
+- `employees.position_id` → `positions.id`: RESTRICT
+- `work_schedules.employee_id` → `employees.id`: CASCADE
+- `attendances.employee_id` → `employees.id`: CASCADE
+- `payrolls.employee_id` → `employees.id`: RESTRICT
+
+## 5. Soft Delete
+
+Áp dụng cho: `users`, `stores`, `positions`, `shifts`, `employees`, `leave_requests`, `shift_exchange_requests`.
+
+Không áp dụng cho: `work_schedules`, `attendances`, `payrolls`, `payroll_details`, `audit_logs`, `notifications` (dữ liệu lịch sử cần giữ nguyên).
+
+## 6. Múi giờ và tiền tệ
+
+- Múi giờ: `Asia/Ho_Chi_Minh` (UTC+7)
+- Tiền tệ: VND (Vietnamese Đồng)
+- Kiểu tiền: `DECIMAL(15, 0)` không sử dụng float/double cho tiền.
+
+## 7. Lý do bổ sung bảng
+
+- `payroll_periods`: Quản lý kỳ lương để tránh tính lương trùng và hỗ trợ lọc báo cáo theo kỳ.
+- `payroll_details`: Chi tiết từng khoản lương (phụ cấp, khấu trừ...) để tính minh bạch.
+- `audit_logs`: Theo dõi các thao tác quản trị quan trọng (an ninh, giữימים).
+- `notifications`: Thông báo trong ứng dụng cho yêu cầu nghỉ phép, đổi ca, lương...

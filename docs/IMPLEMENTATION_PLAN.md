@@ -1,0 +1,79 @@
+# IMPLEMENTATION_PLAN.md — Kế hoạch triển khai 7 Phase
+
+## Trạng thái hiện tại
+
+| Phase | Tên | Trạng thái | Ghi chú |
+|-------|-----|-----------|---------|
+| Phase 1 | Project Initialization | **ĐANG THỰC HIỆN** | Khởi tạo repo, Docker, Next.js, Laravel |
+| Phase 2 | Foundation | Chưa bắt đầu | DB schema, Auth, RBAC, Design system, Layout |
+| Phase 3 | Core Management | Chưa bắt đầu | Employee, Store, Position |
+| Phase 4 | Workforce Management | Chưa bắt đầu | Shift, Schedule, Attendance, Leave, Shift Exchange |
+| Phase 5 | Payroll and Reports | Chưa bắt đầu | Payroll, Reports, Dashboard statistics |
+| Phase 6 | Employee Portal | Chưa bắt đầu | Profile, Schedule, Attendance, Requests, Payroll |
+| Phase 7 | Testing and Deployment | Chưa bắt đầu | Unit/Feature tests, Responsive UI, Build, Docs |
+
+## Phase 1 — Project Initialization (Chi tiết)
+
+### Mục tiêu
+Thiết lập cơ sở hạ tầng, cấu trúc repository, container dev, và scaffold hai dự án frontend/backend.
+
+### Công việc
+1. [x] Tạo cấu trúc thư mục: `frontend/`, `backend/`, `docs/`
+2. [x] Tạo `docker-compose.yml`: MySQL 8.0, Redis, Mailhog, phpMyAdmin
+3. [x] Tạo `.gitignore` cho Next.js + Laravel + Docker
+4. [x] Tạo `README.md` với hướng dẫn cài đặt và tài khoản demo
+5. [x] Tạo `docs/REQUIREMENTS.md` — ánh xạ F01–F17
+6. [x] Tạo `docs/IMPLEMENTATION_PLAN.md` — theo dõi tiến độ
+7. [x] Tạo `docs/architecture.md` — kiến trúc hệ thống
+8. [x] Tạo `docs/database.md` — ERD Mermaid, thiết kế CSDL
+9. [ ] Khởi tạo Next.js (App Router, TypeScript, Tailwind, shadcn/ui)
+10. [ ] Khởi tạo Laravel (Sanctum, RBAC, MySQL)
+11. [ ] Commit lần đầu
+
+### Kiểm tra điểm dừng (Checkpoint)
+Sau khi xong Phase 1, dừng lại để người dùng kiểm tra và xác nhận trước khi sang Phase 2.
+
+## Phase 2 — Foundation (Dự kiến)
+
+- Tạo migrations cho tất cả 14 bảng + pivot tables
+- Tạo seeders và factories (5 cửa hàng, 50 nhân viên, 3 vai trò)
+- Xác thực Laravel Sanctum (login, logout, change password)
+- Middleware RBAC (ADMIN, MANAGER, EMPLOYEE)
+- Design system shadcn/ui: button, input, dialog, table, toast, skeleton
+- Layout dashboard: sidebar (collapse), topbar, breadcrumb, dark mode
+- Kết nối frontend ↔ backend qua TanStack Query
+
+## Phase 3 — Core Management
+
+- F02: Employee Management (CRUD, soft delete, tìm kiếm lọc)
+- F03: Store Management (CRUD, danh sách nhân viên theo cửa hàng)
+- F04: Position Management (CRUD, mức lương cơ bản/giờ)
+
+## Phase 4 — Workforce Management
+
+- F05: Shift Management (ca sáng/chiều/tối, kiểm tra trùng lịch)
+- F06: Work Schedule (FullCalendar, phân công ca, kéo thả)
+- F07: Attendance (check-in/out, lịch sử, tính giờ)
+- F08: Leave Management (yêu cầu, phê duyệt/từ chối)
+- F12: Shift Exchange (yêu cầu đổi ca, kiểm tra hợp lệ)
+
+## Phase 5 — Payroll and Reports
+
+- F09: Payroll (kỳ lương, tổng hợp, Draft/Confirmed/Paid)
+- F10: Reports (biểu đồ, lọc theo khoảng thời gian)
+- Dashboard statistics (tổng số nhân viên, cửa hàng, chấm công đúng giờ...)
+
+## Phase 6 — Employee Portal
+
+- F13: Hồ sơ cá nhân
+- F14: Lịch làm việc cá nhân
+- F15: Chấm công cá nhân (check-in/out)
+- F16: Đăng ký nghỉ phép
+- F17: Xem bảng lương cá nhân
+
+## Phase 7 — Testing and Deployment
+
+- Unit tests, Feature tests, API tests, Authorization tests
+- Responsive UI testing (desktop, tablet, mobile)
+- Build verification (Next.js build, Laravel optimize)
+- Hoàn thiện tài liệu
