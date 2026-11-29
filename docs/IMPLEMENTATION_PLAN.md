@@ -4,8 +4,8 @@
 
 | Phase | Tên | Trạng thái | Ghi chú |
 |-------|-----|-----------|---------|
-| Phase 1 | Project Initialization | **ĐANG THỰC HIỆN** | Khởi tạo repo, Docker, Next.js, Laravel |
-| Phase 2 | Foundation | Chưa bắt đầu | DB schema, Auth, RBAC, Design system, Layout |
+| Phase 1 | Project Initialization | **HOÀN TẤT** | Khởi tạo repo, Docker, Next.js, Laravel |
+| Phase 2 | Foundation | **HOÀN TẤT** | DB schema, Auth, RBAC, Design system, Layout |
 | Phase 3 | Core Management | Chưa bắt đầu | Employee, Store, Position |
 | Phase 4 | Workforce Management | Chưa bắt đầu | Shift, Schedule, Attendance, Leave, Shift Exchange |
 | Phase 5 | Payroll and Reports | Chưa bắt đầu | Payroll, Reports, Dashboard statistics |
@@ -33,15 +33,27 @@ Thiết lập cơ sở hạ tầng, cấu trúc repository, container dev, và s
 ### Kiểm tra điểm dừng (Checkpoint)
 Sau khi xong Phase 1, dừng lại để người dùng kiểm tra và xác nhận trước khi sang Phase 2.
 
-## Phase 2 — Foundation (Dự kiến)
+## Phase 2 — Foundation (HOÀN TẤT)
 
-- Tạo migrations cho tất cả 14 bảng + pivot tables
-- Tạo seeders và factories (5 cửa hàng, 50 nhân viên, 3 vai trò)
-- Xác thực Laravel Sanctum (login, logout, change password)
-- Middleware RBAC (ADMIN, MANAGER, EMPLOYEE)
-- Design system shadcn/ui: button, input, dialog, table, toast, skeleton
-- Layout dashboard: sidebar (collapse), topbar, breadcrumb, dark mode
-- Kết nối frontend ↔ backend qua TanStack Query
+### Công việc
+- [x] Tạo migrations cho tất cả 14 bảng + pivot tables
+- [x] Tạo Eloquent Models với relationships
+- [x] Tạo factories và seeders (5 cửa hàng, 50 nhân viên, 3 vai trò, 15 ca làm)
+- [x] Xác thực Laravel Sanctum (login, logout, get user, change password)
+- [x] Middleware RBAC (EnsureRole, CheckStoreAccess)
+- [x] CORS configuration cho frontend domain
+- [x] Rate limiting cho login
+- [x] Design system shadcn/ui: Button, Input, Card, Badge, Skeleton, Toast, Dialog, DropdownMenu
+- [x] Layout dashboard: Sidebar (thu gọn), Topbar, dark mode, responsive
+- [x] Trang đăng nhập với validation Zod + React Hook Form
+- [x] Trang đổi mật khẩu
+- [x] Trang unauthorized
+- [x] Dashboard hiển thị trạng thái "chưa có dữ liệu" cho các tính năng chưa triển khai
+- [x] Middleware auth Next.js (redirect login/dashboard)
+- [x] Kết nối frontend ↔ backend qua axios + cookie-based session
+
+### Kiểm tra điểm dừng (Checkpoint)
+Sau khi xong Phase 2, dừng lại để người dùng kiểm tra giao diện và chức năng trước khi sang Phase 3.
 
 ## Phase 3 — Core Management
 
