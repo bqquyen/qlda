@@ -1,23 +1,216 @@
-import Link from 'next/link';
+"use client";
+
+import * as React from 'react';
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Plus, Search } from 'lucide-react';
+import { useEmployees, useEmployeeMutations } from '@/hooks/employees/useEmployees';
+import { PageHeader } from '@/components/ui/page-header';
+import { SearchInput } from '@/components/ui/search-input';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { Pagination } from '@/components/ui/pagination';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useToast } from '@/hooks/use-toast';
+import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 export default function EmployeesPage() {
+  const { showToast } = useToast();
+  const router = useRouter();
+  const [search, setSearch] = useState('');
+  const [storeFilter, setStoreFilter] = useState<number | undefined>(undefined);
+  const [positionFilter, setPositionFilter] = useState<number | undefined>(undefined);
+  const [isActiveFilter, setIsActiveFilter] = useState<boolean | undefined>(undefined);
+  const [page, setPage] = useState(1);
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState<number | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const { data, isLoading, refetch } = useEmployees({
+    search,
+    store_id: storeFilter,
+    position_id: positionFilter,
+    is_active: isActiveFilter,
+    page,
+    per_page: 15,
+  });
+
+  const { deleteEmployee } = useEmployeeMutations();
+
+  const handleDelete = async (id: number) => {
+    try {
+      await deleteEmployee(id);
+      showToast({ title: 'Xóa nhân viên thành công', variant: 'success' });
+      refetch();
+      setConfirmOpen(false);
+    } catch (error) {
+      const err = error as { response?: { data?: { message: string } } };
+      showToast({
+        title: err.response?.data?.message || 'Xóa nhân viên thất bại',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Quản lý nhân viên" description="Danh sách, chi tiết, thêm/sửa/xóa nhân viên" />
+        <div className="flex justify-center py-12">
+          <Skeleton className="h-96 w-full" />
+        </div>
+      </div>
+    );
+  }
+
+  const employees = data?.data || [];
+  const meta = data?.meta || { current_page: 1, last_page: 1, per_page: 15, total: 0 };
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold">Quản lý nhân viên</h1>
-          <p className="text-muted-foreground">
-            Danh sách, chi tiết, thêm/sửa/xóa nhân viên
-          </p>
+      <PageHeader
+        title="Quản lý nhân viên"
+        description="Danh sách, chi tiết, thêm/sửa/xóa nhân viên"
+        actionLink={
+          {
+            href: '/employees/create',
+            label: 'Thêm nhân viên',
+            icon: <Plus className="h-4 w-4" />,
+          }
+        }
+      />
+
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col md:flex-row md:items-center gap-4">
+          <div className="flex-1 max-w-xl">
+            <SearchInput value={search} onChange={setSearch} placeholder="Tìm kiếm mã nhân viên, họ tên, email, điện thoại..." />
+          </div>
+          <div className="flex-1 max-w-md">
+            <select
+              value={storeFilter ?? ''}
+              onChange={(e) => setStoreFilter(e.target.value ? Number(e.target.value) : undefined)}
+              className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="">Tất cả cửa hàng</option>
+              {employees.map((emp) => (
+                <option key={emp.store?.id} value={emp.store?.id}>
+                  {emp.store?.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex-1 max-w-md">
+            <select
+              value={positionFilter ?? ''}
+              onChange={(e) => setPositionFilter(e.target.value ? Number(e.target.value) : undefined)}
+              className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="">Tất cả chức vụ</option>
+              {employees.map((emp) => (
+                <option key={emp.position?.id} value={emp.position?.id}>
+                  {emp.position?.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex-1 max-w-sm">
+            <select
+              value={isActiveFilter ? (isActiveFilter ? 'true' : 'false') : ''}
+              onChange={(e) => {
+                const val = e.target.value;
+                setIsActiveFilter(val === '' ? undefined : val === 'true');
+              }}
+              className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="">Tất cả trạng thái</option>
+              <option value="true">Đang làm</option>
+              <option value="false">Đã nghỉ</option>
+            </select>
+          </div>
         </div>
-        <Link href="/employees/create" className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">
-          Thêm nhân viên
-        </Link>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Danh sách nhân viên</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {employees.length === 0 ? (
+              <EmptyState
+                title="Không có nhân viên nào"
+                description="Không tìm thấy nhân viên nào phù hợp với bộ lọc hiện tại."
+                action={
+                  <Button onClick={() => setSearch('')}>Xóa bộ lọc</Button>
+                }
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Mã nhân viên</TableHead>
+                      <TableHead>Họ tên</TableHead>
+                      <TableHead>Email</TableHead>
+                      <TableHead>Chức vụ</TableHead>
+                      <TableHead>Cửa hàng</TableHead>
+                      <TableHead>Trạng thái</TableHead>
+                      <TableHead className="text-right">Hành động</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {employees.map((employee) => (
+                      <TableRow key={employee.id} className="hover:bg-accent/50">
+                        <TableCell className="font-medium">{employee.employee_code}</TableCell>
+                        <TableCell>{employee.name}</TableCell>
+                        <TableCell>{employee.email}</TableCell>
+                        <TableCell>{employee.position?.name}</TableCell>
+                        <TableCell>{employee.store?.name}</TableCell>
+                        <TableCell>
+                          <StatusBadge isActive={employee.is_active} />
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            size="sm"
+                            onClick={() => router.push(`/employees/${employee.id}/edit`)}
+                            className="text-sm"
+                          >
+                            Sửa
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => {
+                              setSelectedEmployeeId(employee.id);
+                              setConfirmOpen(true);
+                            }}
+                          >
+                            Xóa
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Pagination
+          currentPage={meta.current_page || 1}
+          lastPage={meta.last_page || 1}
+          onPageChange={(page) => setPage(page)}
+        />
       </div>
-      <EmptyState
-        title="Chức năng sẽ được triển khai trong Phase 3"
-        description="Quản lý nhân viên sẽ có đầy đủ CRUD, tìm kiếm, lọc theo cửa hàng, chức vụ, trạng thái."
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        onConfirm={() => handleDelete(selectedEmployeeId!)}
+        title="Xác nhận xóa nhân viên"
+        description="Bạn có chắc chắn muốn xóa nhân viên này? Dữ liệu sẽ không thể khôi phục."
       />
     </div>
   );

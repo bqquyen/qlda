@@ -3,17 +3,155 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Position\StorePositionRequest;
+use App\Http\Requests\Position\UpdatePositionRequest;
+use App\Http\Resources\PositionResource;
+use App\Models\Employee;
+use App\Models\Position;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class PositionController extends Controller
 {
     public function __construct()
     {
         $this->middleware('auth:sanctum');
+        $this->middleware('role:admin')->only(['store', 'update', 'destroy']);
     }
 
-    public function index() { return response()->json(['message' => 'Coming soon in Phase 3']); }
-    public function store() { return response()->json(['message' => 'Coming soon in Phase 3'], 501); }
-    public function show($id) { return response()->json(['message' => 'Coming soon in Phase 3']); }
-    public function update($id) { return response()->json(['message' => 'Coming soon in Phase 3'], 501); }
-    public function destroy($id) { return response()->json(['message' => 'Coming soon in Phase 3'], 501); }
+    public function index(Request $request)
+    {
+        $query = Position::withCount('employees');
+
+        if ($request->has('search') && $request->search) {
+            $search = $request->search;
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('code', 'like', "%{$search}%");
+            });
+        }
+
+        if ($request->has('is_active')) {
+            $query->where('is_active', $request->boolean('is_active'));
+        }
+
+        $sortField = $request->get('sort', 'name');
+        $sortDirection = $request->get('direction', 'asc');
+        $query->orderBy($sortField, $sortDirection);
+
+        $perPage = $request->get('per_page', 15);
+        $positions = $query->paginate($perPage);
+
+        return response()->json([
+            'data' => PositionResource::collection($positions),
+            'meta' => [
+                'current_page' => $positions->currentPage(),
+                'last_page' => $positions->lastPage(),
+                'per_page' => $positions->perPage(),
+                'total' => $positions->total(),
+                'from' => $positions->firstItem(),
+                'to' => $positions->lastItem(),
+            ],
+        ]);
+    }
+
+    public function store(StorePositionRequest $request)
+    {
+        DB::beginTransaction();
+        try {
+            $position = Position::create([
+                'name' => $request->name,
+                'code' => $request->code,
+                'base_salary' => $request->base_salary,
+                'hourly_rate' => $request->hourly_rate,
+                'description' => $request->description,
+                'is_active' => $request->boolean('is_active', true),
+            ]);
+
+            DB::commit();
+
+            return response()->json([
+                'message' => 'Tạo chức vụ thành công.',
+                'data' => new PositionResource($position),
+            ], 201);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Create position failed: ' . $e->getMessage());
+
+            return response()->json([
+                'message' => 'Tạo chức vụ thất bại.',
+                'error' => config('app.debug') ? $e->getMessage() : null,
+            ], 500);
+        }
+    }
+
+    public function show(Position $position)
+    {
+        $position->loadCount('employees');
+
+        return response()->json([
+            'message' => 'Lấy thông tin chức vụ thành công.',
+            'data' => new PositionResource($position),
+        ]);
+    }
+
+    public function update(UpdatePositionRequest $request, Position $position)
+    {
+        DB::beginTransaction();
+        try {
+            $position->update([
+                'name' => $request->name ?? $position->name,
+                'code' => $request->code ?? $position->code,
+                'base_salary' => $request->base_salary ?? $position->base_salary,
+                'hourly_rate' => $request->hourly_rate ?? $position->hourly_rate,
+                'description' => $request->description ?? $position->description,
+                'is_active' => $request->has('is_active') ? $request->boolean('is_active') : $position->is_active,
+            ]);
+
+            DB::commit();
+
+            return response()->json([
+                'message' => 'Cập nhật chức vụ thành công.',
+                'data' => new PositionResource($position),
+            ]);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Update position failed: ' . $e->getMessage());
+
+            return response()->json([
+                'message' => 'Cập nhật chức vụ thất bại.',
+                'error' => config('app.debug') ? $e->getMessage() : null,
+            ], 500);
+        }
+    }
+
+    public function destroy(Position $position)
+    {
+        $employeeCount = $position->employees()->count();
+
+        if ($employeeCount > 0) {
+            return response()->json([
+                'message' => 'Không thể xóa chức vụ đã có nhân viên. Vui lòng chuyển tất cả nhân viên sang chức vụ khác trước.',
+            ], 400);
+        }
+
+        DB::beginTransaction();
+        try {
+            $position->delete();
+            DB::commit();
+
+            return response()->json([
+                'message' => 'Xóa chức vụ thành công.',
+            ]);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Delete position failed: ' . $e->getMessage());
+
+            return response()->json([
+                'message' => 'Xóa chức vụ thất bại.',
+                'error' => config('app.debug') ? $e->getMessage() : null,
+            ], 500);
+        }
+    }
 }
