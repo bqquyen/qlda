@@ -4,11 +4,14 @@ namespace App\Providers;
 
 use App\Models\Employee;
 use App\Models\Position;
+use App\Models\Shift;
 use App\Models\Store;
 use App\Models\User;
 use App\Policies\EmployeePolicy;
 use App\Policies\PositionPolicy;
+use App\Policies\ShiftPolicy;
 use App\Policies\StorePolicy;
+use App\Policies\WorkSchedulePolicy;
 use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Support\ServiceProvider;
 
@@ -48,5 +51,19 @@ class AppServiceProvider extends ServiceProvider
         $gate->define('update-position', [PositionPolicy::class, 'update']);
         $gate->define('delete-position', [PositionPolicy::class, 'delete']);
         $gate->define('restore-position', [PositionPolicy::class, 'restore']);
+
+        // Shift policies
+        $gate->define('viewAny-shift', [ShiftPolicy::class, 'viewAny']);
+        $gate->define('view-shift', [ShiftPolicy::class, 'view']);
+        $gate->define('create-shift', [ShiftPolicy::class, 'create']);
+        $gate->define('update-shift', [ShiftPolicy::class, 'update']);
+        $gate->define('delete-shift', [ShiftPolicy::class, 'delete']);
+
+        // Work Schedule policies
+        $gate->define('viewAny-schedule', [WorkSchedulePolicy::class, 'viewAny']);
+        $gate->define('view-schedule', [WorkSchedulePolicy::class, 'view']);
+        $gate->define('create-schedule', [WorkSchedulePolicy::class, 'create']);
+        $gate->define('update-schedule', [WorkSchedulePolicy::class, 'update']);
+        $gate->define('delete-schedule', [WorkSchedulePolicy::class, 'delete']);
     }
 }
