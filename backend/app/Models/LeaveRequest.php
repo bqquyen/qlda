@@ -21,17 +21,27 @@ class LeaveRequest extends Model
         'reason',
         'status',
         'admin_note',
+        'store_id',
+        'decided_at',
+        'schedule_history',
     ];
 
     protected $casts = [
         'start_date' => 'date',
         'end_date' => 'date',
         'total_days' => 'integer',
+        'decided_at' => 'immutable_datetime',
+        'schedule_history' => 'array',
     ];
 
     public function employee(): BelongsTo
     {
         return $this->belongsTo(Employee::class);
+    }
+
+    public function store(): BelongsTo
+    {
+        return $this->belongsTo(Store::class)->withTrashed();
     }
 
     public function approvedBy(): BelongsTo

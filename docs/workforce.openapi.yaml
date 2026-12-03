@@ -1,0 +1,170 @@
+openapi: 3.1.0
+info:
+  title: A Choén HRM Workforce Requests
+  version: '4C'
+  description: API dùng phiên Sanctum và X-XSRF-TOKEN cho thao tác ghi.
+servers:
+  - url: /api
+paths:
+  /leave-requests:
+    get:
+      summary: Danh sách nghỉ theo phạm vi
+      parameters:
+        - {$ref: '#/components/parameters/Status'}
+        - {$ref: '#/components/parameters/Store'}
+        - {$ref: '#/components/parameters/Search'}
+        - {$ref: '#/components/parameters/Start'}
+        - {$ref: '#/components/parameters/End'}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/PerPage'}
+        - {$ref: '#/components/parameters/Sort'}
+        - {name: leave_type, in: query, schema: {$ref: '#/components/schemas/LeaveType'}}
+      responses:
+        '200': {$ref: '#/components/responses/List'}
+    post:
+      summary: Nhân viên gửi yêu cầu nghỉ của mình
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [leave_type, start_date, end_date, reason]
+              properties:
+                leave_type: {$ref: '#/components/schemas/LeaveType'}
+                start_date: {type: string, format: date}
+                end_date: {type: string, format: date}
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '201': {description: Đã gửi.}
+        '422': {$ref: '#/components/responses/Invalid'}
+  /leave-requests/stores:
+    get:
+      summary: Cửa hàng trong phạm vi bộ lọc quản trị
+      responses:
+        '200': {$ref: '#/components/responses/Stores'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /leave-requests/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      summary: Chi tiết, lịch liên quan, mã phiên bản và audit
+      responses:
+        '200': {$ref: '#/components/responses/Detail'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /leave-requests/{id}/decision:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    patch:
+      summary: Duyệt, từ chối hoặc hủy yêu cầu nghỉ
+      requestBody:
+        $ref: '#/components/requestBodies/Decision'
+      responses:
+        '200': {$ref: '#/components/responses/Detail'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Stale'}
+        '422': {$ref: '#/components/responses/Invalid'}
+  /shift-exchange-requests:
+    get:
+      summary: Danh sách đổi ca trong phạm vi
+      parameters:
+        - {$ref: '#/components/parameters/Status'}
+        - {$ref: '#/components/parameters/Store'}
+        - {$ref: '#/components/parameters/Search'}
+        - {$ref: '#/components/parameters/Start'}
+        - {$ref: '#/components/parameters/End'}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/PerPage'}
+        - {$ref: '#/components/parameters/Sort'}
+        - {name: direction, in: query, schema: {type: string, enum: [incoming, outgoing]}}
+      responses:
+        '200': {$ref: '#/components/responses/List'}
+    post:
+      summary: Nhân viên đề nghị đổi hai lịch cùng cửa hàng
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [work_schedule_id, target_schedule_id, reason]
+              properties:
+                work_schedule_id: {type: integer}
+                target_schedule_id: {type: integer}
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '201': {description: Đã gửi.}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+  /shift-exchange-requests/stores:
+    get:
+      summary: Cửa hàng trong phạm vi bộ lọc quản trị
+      responses:
+        '200': {$ref: '#/components/responses/Stores'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /shift-exchange-requests/options:
+    get:
+      summary: Ca cá nhân và ca của đồng nghiệp cùng cửa hàng trong 60 ngày tới
+      parameters:
+        - {name: source_schedule_id, in: query, schema: {type: integer}, description: Lọc ca đồng nghiệp theo lịch của người gửi.}
+        - {$ref: '#/components/parameters/Page'}
+      responses:
+        '200': {description: 'data gồm personal, candidates, page và last_page.'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /shift-exchange-requests/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      summary: Hai lịch gốc, kết quả đổi, mã phiên bản và audit
+      responses:
+        '200': {$ref: '#/components/responses/Detail'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /shift-exchange-requests/{id}/decision:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    patch:
+      summary: Phản hồi của đồng nghiệp, quyết định quản trị hoặc hủy của người gửi
+      requestBody:
+        $ref: '#/components/requestBodies/Decision'
+      responses:
+        '200': {$ref: '#/components/responses/Detail'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Stale'}
+        '422': {$ref: '#/components/responses/Invalid'}
+components:
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {type: integer}}
+    Status: {name: status, in: query, schema: {type: string, enum: [pending, accepted, approved, rejected, declined, cancelled]}}
+    Store: {name: store_id, in: query, schema: {type: integer}}
+    Search: {name: search, in: query, schema: {type: string, maxLength: 100}}
+    Start: {name: start_date, in: query, schema: {type: string, format: date}}
+    End: {name: end_date, in: query, schema: {type: string, format: date}}
+    Page: {name: page, in: query, schema: {type: integer, minimum: 1}}
+    PerPage: {name: per_page, in: query, schema: {type: integer, minimum: 1, maximum: 100}}
+    Sort: {name: sort, in: query, schema: {type: string, enum: [asc, desc]}}
+  requestBodies:
+    Decision:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [action]
+            properties:
+              action: {type: string, enum: [accept, decline, approve, reject, cancel]}
+              version: {type: [string, 'null'], description: 'Bắt buộc cho accept, approve hoặc reject.'}
+              reason: {type: [string, 'null'], maxLength: 500, description: 'Bắt buộc cho approve, reject hoặc decline.'}
+  responses:
+    List: {description: Danh sách data cùng meta phân trang.}
+    Detail: {description: 'data chứa request, version, preview, schedule_history, audit và quyền thao tác.'}
+    Stores: {description: data chứa id và name của các cửa hàng được phép.}
+    Forbidden: {description: Vai trò hoặc phạm vi cửa hàng không được phép.}
+    Stale: {description: Lịch hoặc yêu cầu đã thay đổi. Tải lại trước khi quyết định.}
+    Invalid: {description: Trạng thái hoặc dữ liệu không hợp lệ cho thao tác.}
+  schemas:
+    LeaveType:
+      type: string
+      enum: [annual, sick, personal, unpaid, other]

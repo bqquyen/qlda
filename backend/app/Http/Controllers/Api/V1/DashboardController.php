@@ -3,8 +3,11 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\Employee;
+use App\Models\LeaveRequest;
+use App\Models\ShiftExchangeRequest;
 use App\Models\Store;
 use App\Models\WorkSchedule;
+use App\Policies\WorkforceRequestPolicy;
 use App\Services\AttendanceClock;
 use Illuminate\Http\Request;
 
@@ -40,10 +43,14 @@ class DashboardController extends BaseController
         $clock = app(AttendanceClock::class);
         $clock->applyStatus($completed, 'completed', $clock->now());
 
+        $scope = app(WorkforceRequestPolicy::class);
+
         return $this->successResponse([
             ...$stats,
             'schedules' => $schedules->count(),
             'attendance_completed' => $completed->count(),
+            'leave_pending' => $scope->scope(LeaveRequest::query(), $user)->where('status', 'pending')->count(),
+            'exchange_pending' => $scope->scope(ShiftExchangeRequest::query(), $user)->whereIn('status', ['pending', 'accepted'])->count(),
         ]);
     }
 }

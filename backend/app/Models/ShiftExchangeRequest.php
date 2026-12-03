@@ -19,7 +19,24 @@ class ShiftExchangeRequest extends Model
         'reason',
         'status',
         'admin_note',
+        'store_id',
+        'decided_at',
+        'schedule_history',
+        'target_schedule_id',
+        'consent_version',
+        'responded_at',
     ];
+
+    protected $casts = [
+        'decided_at' => 'immutable_datetime',
+        'responded_at' => 'immutable_datetime',
+        'schedule_history' => 'array',
+    ];
+
+    public function targetSchedule(): BelongsTo
+    {
+        return $this->belongsTo(WorkSchedule::class);
+    }
 
     public function fromEmployee(): BelongsTo
     {
@@ -34,6 +51,11 @@ class ShiftExchangeRequest extends Model
     public function workSchedule(): BelongsTo
     {
         return $this->belongsTo(WorkSchedule::class);
+    }
+
+    public function store(): BelongsTo
+    {
+        return $this->belongsTo(Store::class)->withTrashed();
     }
 
     public function approvedBy(): BelongsTo

@@ -48,8 +48,19 @@ Route::middleware(['auth:sanctum', EnsureAccountEligible::class])->group(functio
         Route::post('/schedules/{schedule}/check-out', 'checkOut');
         Route::patch('/schedules/{schedule}/correction', 'correct');
     });
-    Route::apiResource('leave-requests', \App\Http\Controllers\Api\V1\LeaveRequestController::class);
-    Route::apiResource('shift-exchange-requests', \App\Http\Controllers\Api\V1\ShiftExchangeRequestController::class);
+    Route::get('shift-exchange-requests/options', [\App\Http\Controllers\Api\V1\ShiftExchangeRequestController::class, 'options']);
+    foreach ([
+        'leave-requests' => \App\Http\Controllers\Api\V1\LeaveRequestController::class,
+        'shift-exchange-requests' => \App\Http\Controllers\Api\V1\ShiftExchangeRequestController::class,
+    ] as $path => $controller) {
+        Route::prefix($path)->name($path.'.')->controller($controller)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::post('/', 'store')->name('store');
+            Route::get('/stores', 'stores')->name('stores');
+            Route::get('/{record}', 'show')->name('show');
+            Route::patch('/{record}/decision', 'decide')->name('decide');
+        });
+    }
     Route::apiResource('payroll-periods', \App\Http\Controllers\Api\V1\PayrollPeriodController::class);
     Route::apiResource('payrolls', \App\Http\Controllers\Api\V1\PayrollController::class);
     Route::get('reports/stats', [\App\Http\Controllers\Api\V1\ReportController::class, 'stats']);

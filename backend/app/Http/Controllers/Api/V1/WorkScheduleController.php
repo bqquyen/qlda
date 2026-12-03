@@ -3,10 +3,11 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Resources\ScheduleEmployeeResource;
-use App\Support\AssignmentReferences;
 use App\Models\Employee;
 use App\Models\Shift;
 use App\Models\WorkSchedule;
+use App\Services\SchedulingRules;
+use App\Support\AssignmentReferences;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -194,8 +195,9 @@ class WorkScheduleController extends BaseController
     {
         if (! in_array($schedule->status, ['scheduled', 'cancelled'], true)
             || $schedule->check_in_time !== null || $schedule->check_out_time !== null
+            || $schedule->cancelled_by_leave_request_id !== null
             || $schedule->attendance()->exists()
-            || DB::table('shift_exchange_requests')->where('work_schedule_id', $schedule->id)->exists()) {
+            || DB::table('shift_exchange_requests')->whereNull('target_schedule_id')->where('work_schedule_id', $schedule->id)->exists()) {
             throw ValidationException::withMessages(['status' => 'Không thể thay đổi lịch đã có dữ liệu chấm công hoặc đổi ca.']);
         }
     }
@@ -238,22 +240,7 @@ class WorkScheduleController extends BaseController
             ->lockForUpdate()->get();
         $existing->load('shift');
 
-        [$start, $end] = $shift->intervalOn($day);
-        foreach ($existing as $other) {
-            $otherDay = $other->work_date->toDateString();
-            if ($otherDay === $day && $other->shift_id === $shift->id) {
-                throw ValidationException::withMessages(['work_date' => 'Nhân viên đã được phân công ca làm vào ngày này']);
-            }
-            if ($status !== 'cancelled' && $other->status !== 'cancelled' && $other->shift) {
-                [$otherStart, $otherEnd] = $other->shift->intervalOn($otherDay);
-                if ($start < $otherEnd && $otherStart < $end) {
-                    throw ValidationException::withMessages(['work_date' => 'Ca làm trùng lặp với ca làm đã có: '.$other->shift->name]);
-                }
-            }
-            if ($otherDay === $day) {
-                throw ValidationException::withMessages(['work_date' => 'Nhân viên đã được phân công ca làm vào ngày này']);
-            }
-        }
+        app(SchedulingRules::class)->assertAssignment($employee->id, $shift, $day, $existing, $status === 'cancelled');
 
         $schedule ??= new WorkSchedule;
         $schedule->fill([...$data, 'store_id' => $shift->store_id, 'work_date' => $day, 'status' => $status])->save();

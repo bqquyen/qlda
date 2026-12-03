@@ -334,3 +334,9 @@ Giữ nguyên các hàng cũ không liên kết lịch để đối soát thủ 
 Quy tắc dùng chung tại `AttendanceClock::applyPayrollEligibility(Attendance::query())` yêu cầu bản ghi gắn với lịch chưa hủy và khớp nhân viên, ca; có cặp giờ vào/ra hợp lệ; và không giao dương với khoảng thực tế đã đóng của cùng nhân viên. Predicate `AttendanceClock::overlappingIntervals()` được dùng cho cả phân loại chi tiết, bộ lọc và tổng số hoàn tất. Các bộ lọc ngày, cửa hàng và phân quyền chỉ giới hạn hàng trả về; predicate đối chiếu vẫn xét mọi khoảng thực tế có liên quan.
 
 Dùng query đủ điều kiện thay vì cộng trực tiếp `attendances.actual_work_seconds` hoặc lọc theo cột `attendances.status` đã lưu. API trả `payroll_eligible: false` và `actual_work_seconds: null` cho lượt trùng; timestamp gốc được giữ để đối soát. Migration `2026_12_03_000004_index_attendance_intervals` chỉ thêm index trên nhân viên, giờ ra và giờ vào. Không backfill, gộp hoặc sửa các bản ghi cũ.
+
+### Phase 4C — Nghỉ phép và đổi ca
+
+Migration `2026_12_03_000005_add_workforce_request_metadata` mở rộng hai bảng hiện có bằng cửa hàng lịch sử, thời điểm quyết định UTC, ảnh chụp lịch trước/sau và index lọc. Đổi ca thêm lịch thứ hai, mã phiên bản khi gửi và thời điểm phản hồi của đồng nghiệp. Lịch bị hủy vì nghỉ có liên kết `cancelled_by_leave_request_id` để giữ lịch sử và chặn sửa bằng thao tác xếp lịch thông thường. Dữ liệu cũ giữ nguyên; trường chưa có thông tin vẫn có thể rỗng.
+
+Phê duyệt khóa lịch theo ID, sau đó khóa nhân viên theo ID và đọc lại dữ liệu liên quan. Đổi ca cập nhật hai ô phân công trong một giao dịch giữ nguyên khóa duy nhất nhân viên/ngày. Phép đã duyệt được kiểm tra dưới khóa nhân viên ở luồng xếp lịch, nên giao dịch thua phải đọc lại điều kiện. Các thao tác có thể tranh khóa với lịch kề ngày dùng retry giao dịch; audit và quyết định cùng commit với lịch. Phase 5 có thể dùng lịch sử này cùng quy tắc đủ điều kiện chấm công 4B.2.

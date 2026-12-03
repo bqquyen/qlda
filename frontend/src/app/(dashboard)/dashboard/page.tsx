@@ -15,6 +15,8 @@ interface DashboardStats {
   inactive?: number;
   schedules: number;
   attendance_completed: number;
+  leave_pending: number;
+  exchange_pending: number;
 }
 
 export default function DashboardPage() {
@@ -70,12 +72,10 @@ export default function DashboardPage() {
               Nghỉ phép và đổi ca chờ phê duyệt
             </CardDescription>
           </CardHeader>
-          <CardContent className='pt-0'>
-            <EmptyState title='Không có yêu cầu' description='Tính năng nghỉ phép sẽ được triển khai trong Phase 4' />
+          <CardContent className="space-y-2">
+            <Link href="/leaves" className="block text-sm text-brand-ink hover:underline">{data.leave_pending} yêu cầu nghỉ phép</Link>
+            <Link href="/exchanges" className="block text-sm text-brand-ink hover:underline">{data.exchange_pending} yêu cầu đổi ca</Link>
           </CardContent>
-          <CardFooter>
-            <button className='w-full text-sm text-brand-ink hover:underline font-medium'>Xem tất cả</button>
-          </CardFooter>
         </Card>
 
         <Card className='flex flex-col'>

@@ -7,7 +7,7 @@
 | Phase 1 | Project Initialization | **HOÀN TẤT** | Khởi tạo repo, Docker, Next.js, Laravel |
 | Phase 2 | Foundation | **HOÀN TẤT** | DB schema, Auth, RBAC, Design system, Layout |
 | Phase 3 | Core Management | Chưa bắt đầu | Employee, Store, Position |
-| Phase 4 | Workforce Management | Chưa bắt đầu | Shift, Schedule, Attendance, Leave, Shift Exchange |
+| Phase 4 | Workforce Management | Hoàn thành đến 4C | Shift, Schedule, Attendance, Leave, Shift Exchange |
 | Phase 5 | Payroll and Reports | Chưa bắt đầu | Payroll, Reports, Dashboard statistics |
 | Phase 6 | Employee Portal | Chưa bắt đầu | Profile, Schedule, Attendance, Requests, Payroll |
 | Phase 7 | Testing and Deployment | Chưa bắt đầu | Unit/Feature tests, Responsive UI, Build, Docs |

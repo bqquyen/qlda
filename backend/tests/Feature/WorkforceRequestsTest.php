@@ -1,0 +1,300 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Attendance;
+use App\Models\Employee;
+use App\Models\LeaveRequest;
+use App\Models\Position;
+use App\Models\Role;
+use App\Models\Shift;
+use App\Models\Store;
+use App\Models\User;
+use App\Models\WorkSchedule;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class WorkforceRequestsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected Store $store;
+
+    protected Position $position;
+
+    protected User $admin;
+
+    protected User $manager;
+
+    protected User $employee;
+
+    protected User $colleague;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->travelTo(now()->parse('2026-12-03T09:00:00+07:00'));
+        $this->store = Store::factory()->create();
+        $this->position = Position::factory()->create();
+        $this->admin = $this->person('admin');
+        $this->manager = $this->person('manager', $this->store);
+        $this->employee = $this->person('employee', $this->store);
+        $this->colleague = $this->person('employee', $this->store);
+    }
+
+    public function test_leave_submission_overlap_rbac_and_employee_cancellation(): void
+    {
+        $this->actingAs($this->employee);
+        $this->postJson('/api/leave-requests', $this->leavePayload() + ['employee_id' => $this->colleague->employee->id])->assertUnprocessable();
+        $this->postJson('/api/leave-requests', $this->leavePayload('2026-12-07', '2026-12-06'))->assertUnprocessable();
+        $id = $this->createLeave();
+        $this->postJson('/api/leave-requests', $this->leavePayload())->assertUnprocessable();
+        $this->getJson('/api/leave-requests?status=pending')->assertOk()->assertJsonPath('meta.total', 1);
+        $this->decision('leave-requests', $id, 'approve')->assertForbidden();
+        $this->actingAs($this->colleague)->getJson("/api/leave-requests/$id")->assertForbidden();
+        $this->actingAs($this->employee);
+        $this->decision('leave-requests', $id, 'cancel')->assertOk()->assertJsonPath('data.request.status', 'cancelled');
+        $this->decision('leave-requests', $id, 'cancel')->assertUnprocessable();
+        $this->assertDatabaseCount('leave_requests', 1);
+        $this->assertDatabaseHas('audit_logs', ['table_name' => 'leave_requests', 'record_id' => $id, 'action' => 'leave_requests.cancelled']);
+    }
+
+    public function test_manager_approval_cancels_overnight_overlap_and_prevents_new_assignments(): void
+    {
+        $night = $this->slot($this->employee, '2026-12-05', '22:00:00', '06:00:00');
+        $boundary = $this->slot($this->employee, '2026-12-04', '08:00:00', '16:00:00');
+        $id = $this->actingAs($this->employee)->createLeave();
+        $this->actingAs($this->manager)->getJson("/api/leave-requests/$id")->assertOk()
+            ->assertJsonPath('data.preview.0.id', $night->id);
+        $this->decision('leave-requests', $id, 'approve')->assertOk()
+            ->assertJsonPath('data.request.status', 'approved')->assertJsonPath('data.schedule_history.after.0.status', 'cancelled');
+        $this->assertSame('cancelled', $night->refresh()->status);
+        $this->assertSame($id, $night->cancelled_by_leave_request_id);
+        $this->assertSame('scheduled', $boundary->refresh()->status);
+        $this->postJson('/api/work-schedules', ['employee_id' => $this->employee->employee->id, 'shift_id' => $night->shift_id, 'work_date' => '2026-12-06'])->assertUnprocessable();
+        $this->putJson("/api/work-schedules/$night->id", ['notes' => 'x'])->assertUnprocessable();
+        $this->decision('leave-requests', $id, 'approve')->assertUnprocessable();
+        $this->assertDatabaseCount('audit_logs', 1);
+    }
+
+    public function test_leave_multistore_requires_admin_and_stale_version_prevents_partial_changes(): void
+    {
+        $foreign = Store::factory()->create();
+        $foreignManager = $this->person('manager', $foreign);
+        $local = $this->slot($this->employee, '2026-12-06');
+        $outside = $this->slot($this->employee, '2026-12-07', store: $foreign);
+        $id = $this->actingAs($this->employee)->createLeave();
+        $this->actingAs($foreignManager)->getJson("/api/leave-requests/$id")->assertForbidden();
+        $this->actingAs($this->manager)->getJson("/api/leave-requests/$id")->assertOk()->assertJsonPath('data.requires_admin', true)
+            ->assertJsonCount(1, 'data.preview')->assertJsonPath('data.preview.0.id', $local->id);
+        $this->decision('leave-requests', $id, 'approve')->assertForbidden();
+
+        $this->actingAs($this->admin);
+        $version = $this->version('leave-requests', $id);
+        $outside->update(['status' => 'cancelled']);
+        $this->decision('leave-requests', $id, 'approve', $version)->assertConflict();
+        $this->assertSame('scheduled', $local->refresh()->status);
+        $this->assertDatabaseCount('audit_logs', 0);
+        $this->decision('leave-requests', $id, 'approve')->assertOk();
+    }
+
+    public function test_leave_with_attendance_cannot_be_approved_and_rejection_preserves_all_schedules(): void
+    {
+        $eligible = $this->slot($this->employee, '2026-12-06');
+        $recorded = $this->slot($this->employee, '2026-12-07');
+        Attendance::factory()->for($recorded)->for($recorded->employee)->for($recorded->shift)->create();
+        $id = $this->actingAs($this->employee)->createLeave();
+        $this->actingAs($this->admin);
+        $this->decision('leave-requests', $id, 'approve')->assertUnprocessable();
+        $this->assertSame('scheduled', $eligible->refresh()->status);
+        $this->assertSame('scheduled', $recorded->refresh()->status);
+        $this->assertDatabaseCount('audit_logs', 0);
+        $this->decision('leave-requests', $id, 'reject')->assertOk()->assertJsonPath('data.request.status', 'rejected');
+        $this->assertSame('scheduled', $eligible->refresh()->status);
+        $this->assertDatabaseCount('attendances', 1);
+    }
+
+    public function test_exchange_requires_recipient_consent_and_swaps_slots_atomically_with_audit(): void
+    {
+        $first = $this->slot($this->employee, '2026-12-06', '22:00:00', '06:00:00');
+        $second = $this->slot($this->colleague, '2026-12-08');
+        $this->actingAs($this->employee)->getJson('/api/shift-exchange-requests/options')->assertOk()
+            ->assertJsonPath('data.personal.0.id', $first->id)->assertJsonPath('data.candidates.0.id', $second->id);
+        $id = $this->createExchange($first, $second);
+        $outsideManager = $this->person('manager', Store::factory()->create());
+        $this->actingAs($outsideManager)->getJson("/api/shift-exchange-requests/$id")->assertForbidden();
+        $this->decision('shift-exchange-requests', $id, 'approve', str_repeat('0', 64))->assertForbidden();
+        $this->actingAs($this->manager);
+        $this->decision('shift-exchange-requests', $id, 'approve')->assertUnprocessable();
+        $this->actingAs($this->employee);
+        $this->decision('shift-exchange-requests', $id, 'accept')->assertForbidden();
+        $this->actingAs($this->colleague);
+        $this->decision('shift-exchange-requests', $id, 'accept')->assertOk()->assertJsonPath('data.request.status', 'accepted');
+        $this->assertSame('2026-12-06', $first->refresh()->work_date->toDateString());
+
+        $this->actingAs($this->manager);
+        $this->decision('shift-exchange-requests', $id, 'approve')->assertOk()->assertJsonCount(2, 'data.schedule_history.after');
+        $this->assertSame($second->shift_id, $first->refresh()->shift_id);
+        $this->assertSame('2026-12-08', $first->work_date->toDateString());
+        $this->assertSame('2026-12-06', $second->refresh()->work_date->toDateString());
+        $this->assertSame($this->employee->employee->id, $first->employee_id);
+        $this->assertSame(1, $first->attendance_version);
+        $this->assertSame(1, $second->attendance_version);
+        $this->assertDatabaseCount('audit_logs', 2);
+    }
+
+    public function test_exchange_rejects_cross_store_self_wrong_owner_and_duplicate_and_allows_recipient_decline(): void
+    {
+        $first = $this->slot($this->employee, '2026-12-06');
+        $second = $this->slot($this->colleague, '2026-12-07');
+        $mine = $this->slot($this->employee, '2026-12-09');
+        $other = $this->person('employee', Store::factory()->create());
+        $foreign = $this->slot($other, '2026-12-08', store: $other->employee->store);
+        $this->actingAs($this->employee);
+        $this->postJson('/api/shift-exchange-requests', $this->exchangePayload($first, $mine))->assertUnprocessable();
+        $this->postJson('/api/shift-exchange-requests', $this->exchangePayload($first, $foreign))->assertForbidden();
+        $this->postJson('/api/shift-exchange-requests', $this->exchangePayload($second, $first))->assertForbidden();
+        $id = $this->createExchange($first, $second);
+        $this->postJson('/api/shift-exchange-requests', $this->exchangePayload($mine, $second))->assertUnprocessable();
+        $this->actingAs($other)->getJson("/api/shift-exchange-requests/$id")->assertForbidden();
+        $this->actingAs($this->colleague);
+        $this->decision('shift-exchange-requests', $id, 'decline')->assertOk()->assertJsonPath('data.request.status', 'declined');
+        $this->assertSame('2026-12-07', $second->refresh()->work_date->toDateString());
+    }
+
+    public function test_exchange_revalidates_attendance_inactive_cancelled_started_leave_and_duplicate_dates(): void
+    {
+        $first = $this->slot($this->employee, '2026-12-06');
+        $second = $this->slot($this->colleague, '2026-12-08');
+        $this->actingAs($this->employee);
+        $payload = $this->exchangePayload($first, $second);
+        $second->update(['status' => 'cancelled']);
+        $this->postJson('/api/shift-exchange-requests', $payload)->assertUnprocessable();
+        $second->update(['status' => 'scheduled']);
+        $this->colleague->employee->update(['is_active' => false]);
+        $this->postJson('/api/shift-exchange-requests', $payload)->assertUnprocessable();
+        $this->colleague->employee->update(['is_active' => true]);
+        $attendance = Attendance::factory()->for($second)->for($second->employee)->for($second->shift)->create();
+        $this->postJson('/api/shift-exchange-requests', $payload)->assertUnprocessable();
+        $attendance->delete();
+        $this->travelTo(now()->parse('2026-12-06T10:00:00+07:00'));
+        $this->postJson('/api/shift-exchange-requests', $payload)->assertUnprocessable();
+        $this->travelTo(now()->parse('2026-12-03T09:00:00+07:00'));
+        $leave = LeaveRequest::factory()->for($this->employee->employee)->create(['status' => 'approved', 'start_date' => '2026-12-08', 'end_date' => '2026-12-08']);
+        $this->postJson('/api/shift-exchange-requests', $payload)->assertUnprocessable();
+        $leave->delete();
+        $this->slot($this->employee, '2026-12-08');
+        $this->postJson('/api/shift-exchange-requests', $payload)->assertUnprocessable();
+        $this->assertDatabaseCount('shift_exchange_requests', 0);
+    }
+
+    public function test_stale_consent_and_overlap_at_approval_leave_the_schedules_unchanged(): void
+    {
+        $first = $this->slot($this->employee, '2026-12-06');
+        $second = $this->slot($this->colleague, '2026-12-08', '22:00:00', '06:00:00');
+        $id = $this->actingAs($this->employee)->createExchange($first, $second);
+        $this->actingAs($this->colleague);
+        $version = $this->version('shift-exchange-requests', $id);
+        $second->update(['work_date' => '2026-12-09']);
+        $this->decision('shift-exchange-requests', $id, 'accept', $version)->assertConflict();
+        $this->actingAs($this->employee);
+        $this->decision('shift-exchange-requests', $id, 'cancel')->assertOk();
+        $second->update(['work_date' => '2026-12-08']);
+        $id = $this->createExchange($first, $second);
+        $this->actingAs($this->colleague);
+        $this->decision('shift-exchange-requests', $id, 'accept')->assertOk();
+        $this->slot($this->employee, '2026-12-09', '05:00:00', '10:00:00');
+        $this->actingAs($this->admin);
+        $this->decision('shift-exchange-requests', $id, 'approve')->assertUnprocessable();
+        $this->assertSame('2026-12-06', $first->refresh()->work_date->toDateString());
+        $this->assertSame('2026-12-08', $second->refresh()->work_date->toDateString());
+        $this->assertDatabaseHas('shift_exchange_requests', ['id' => $id, 'status' => 'accepted']);
+        $this->assertDatabaseMissing('audit_logs', ['record_id' => $id, 'action' => 'shift_exchange_requests.approved']);
+    }
+
+    public function test_legacy_duplicate_leave_cannot_become_a_second_approved_request(): void
+    {
+        $id = $this->actingAs($this->employee)->createLeave();
+        LeaveRequest::factory()->for($this->employee->employee)->create([
+            'start_date' => '2026-12-07', 'end_date' => '2026-12-08', 'status' => 'approved',
+        ]);
+        $this->actingAs($this->admin);
+        $this->decision('leave-requests', $id, 'approve')->assertUnprocessable();
+        $this->assertDatabaseHas('leave_requests', ['id' => $id, 'status' => 'pending']);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_leave_checks_unlinked_actual_attendance_inside_the_requested_days(): void
+    {
+        $id = $this->actingAs($this->employee)->createLeave();
+        Attendance::factory()->for($this->employee->employee)->create([
+            'work_schedule_id' => null, 'check_in_at' => '2026-12-06 01:00:00', 'check_out_at' => '2026-12-06 03:00:00',
+        ]);
+        $this->actingAs($this->admin);
+        $this->decision('leave-requests', $id, 'approve')->assertUnprocessable();
+        $this->assertDatabaseHas('leave_requests', ['id' => $id, 'status' => 'pending']);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_exchange_candidates_exclude_incompatible_target_dates(): void
+    {
+        $own = $this->slot($this->employee, '2026-12-06');
+        $candidate = $this->slot($this->colleague, '2026-12-08');
+        $this->actingAs($this->employee);
+        $url = '/api/shift-exchange-requests/options?source_schedule_id='.$own->id;
+        $this->getJson($url)->assertOk()->assertJsonPath('data.candidates.0.id', $candidate->id);
+        $this->slot($this->employee, '2026-12-08');
+        $this->getJson($url)->assertOk()->assertJsonCount(0, 'data.candidates');
+    }
+
+    protected function person(string $slug, ?Store $store = null): User
+    {
+        $role = Role::firstOrCreate(['slug' => $slug], ['name' => ucfirst($slug)]);
+        $user = User::factory()->for($role)->create();
+        if ($store) {
+            Employee::factory()->for($user)->for($store)->for($this->position)->create();
+        }
+
+        return $user;
+    }
+
+    protected function slot(User $user, string $date, string $start = '08:00:00', string $end = '16:00:00', ?Store $store = null): WorkSchedule
+    {
+        $store ??= $user->employee->store;
+        $shift = Shift::factory()->for($store)->for($this->position)->create(['code' => 'WF'.uniqid(), 'start_time' => $start, 'end_time' => $end]);
+
+        return WorkSchedule::factory()->for($user->employee)->for($store)->for($shift)->create(['work_date' => $date]);
+    }
+
+    protected function leavePayload(string $start = '2026-12-06', string $end = '2026-12-07'): array
+    {
+        return ['leave_type' => 'personal', 'start_date' => $start, 'end_date' => $end, 'reason' => 'Việc gia đình'];
+    }
+
+    protected function createLeave(): int
+    {
+        return $this->postJson('/api/leave-requests', $this->leavePayload())->assertCreated()->json('data.id');
+    }
+
+    protected function exchangePayload(WorkSchedule $first, WorkSchedule $second): array
+    {
+        return ['work_schedule_id' => $first->id, 'target_schedule_id' => $second->id, 'reason' => 'Thỏa thuận đổi ca'];
+    }
+
+    protected function createExchange(WorkSchedule $first, WorkSchedule $second): int
+    {
+        return $this->postJson('/api/shift-exchange-requests', $this->exchangePayload($first, $second))->assertCreated()->json('data.id');
+    }
+
+    protected function version(string $path, int $id): string
+    {
+        return $this->getJson("/api/$path/$id")->assertOk()->json('data.version');
+    }
+
+    protected function decision(string $path, int $id, string $action, ?string $version = null)
+    {
+        return $this->patchJson("/api/$path/$id/decision", [
+            'action' => $action, 'version' => $version ?? $this->version($path, $id), 'reason' => 'Đã kiểm tra',
+        ]);
+    }
+}

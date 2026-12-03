@@ -97,7 +97,7 @@ Truy cập: http://localhost:3000
 | Phase 1 | Project Initialization | Hoàn thành |
 | Phase 2 | Foundation | Đang lên kế hoạch |
 | Phase 3 | Core Management | Chưa bắt đầu |
-| Phase 4 | Workforce Management | Chưa bắt đầu |
+| Phase 4 | Workforce Management | Hoàn thành đến 4C |
 | Phase 5 | Payroll and Reports | Chưa bắt đầu |
 | Phase 6 | Employee Portal | Chưa bắt đầu |
 | Phase 7 | Testing and Deployment | Chưa bắt đầu |
