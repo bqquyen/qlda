@@ -1,0 +1,44 @@
+.calendar {
+  --fc-classic-background: var(--card);
+  --fc-classic-foreground: var(--foreground);
+  --fc-classic-muted-foreground: var(--muted-foreground);
+  --fc-classic-faint-foreground: var(--muted-foreground);
+  --fc-classic-faint: var(--muted);
+  --fc-classic-muted: var(--secondary);
+  --fc-classic-strong: var(--accent);
+  --fc-classic-border: var(--border);
+  --fc-classic-strong-border: var(--input);
+  --fc-classic-button: var(--primary);
+  --fc-classic-button-border: var(--primary);
+  --fc-classic-button-strong: var(--primary-hover);
+  --fc-classic-button-strong-border: var(--primary-hover);
+  --fc-classic-button-foreground: var(--primary-foreground);
+  --fc-classic-button-outline: var(--ring);
+  --fc-classic-ring-color: var(--ring);
+  --fc-classic-primary: var(--primary);
+  --fc-classic-primary-foreground: var(--primary-foreground);
+  --fc-classic-highlight: var(--accent);
+  --fc-classic-today: var(--accent);
+  --fc-classic-now: var(--danger);
+}
+
+.toolbar {
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.title {
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+
+.dayHeader {
+  background: var(--muted);
+}
+
+@media (max-width: 40rem) {
+  .toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

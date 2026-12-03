@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/ui/page-header';
 import { Pagination } from '@/components/ui/pagination';
 import { RecordForm } from '@/components/ui/record-form';
@@ -45,14 +46,14 @@ export default function PositionsPage() {
       <SearchInput value={search} onChange={(value) => { setSearch(value); setPage(1); }} placeholder="Tìm chức vụ" />
       {positions.isLoading && <p role="status">Đang tải...</p>}
       {(error || positions.isError) && <p role="alert">{error || apiError(positions.error)}</p>}
-      {positions.data && <Table>
+      {positions.data && <div className="overflow-x-auto rounded-lg border bg-card"><Table>
         <TableHeader><TableRow>
           <TableHead>Chức vụ</TableHead><TableHead>Mã</TableHead><TableHead>Lương cơ bản</TableHead>
           <TableHead>Lương theo giờ</TableHead>{admin && <TableHead>Thao tác</TableHead>}
         </TableRow></TableHeader>
         <TableBody>
           {positions.data.data.map((position) => <TableRow key={position.id}>
-            <TableCell>{position.name}{!position.is_active && ' (Ngừng hoạt động)'}</TableCell><TableCell>{position.code}</TableCell>
+            <TableCell>{position.name}{!position.is_active && <Badge className="ml-2" variant="secondary">Ngừng hoạt động</Badge>}</TableCell><TableCell>{position.code}</TableCell>
             <TableCell>{Number(position.base_salary).toLocaleString('vi-VN')}</TableCell>
             <TableCell>{Number(position.hourly_rate).toLocaleString('vi-VN')}</TableCell>
             {admin && <TableCell className="space-x-2">
@@ -71,7 +72,7 @@ export default function PositionsPage() {
           </TableRow>)}
           {!positions.data.data.length && <TableRow><TableCell colSpan={admin ? 5 : 4}>Không có chức vụ.</TableCell></TableRow>}
         </TableBody>
-      </Table>}
+      </Table></div>}
       {positions.data && positions.data.meta.last_page > 1 && <Pagination currentPage={page}
         lastPage={positions.data.meta.last_page} onPageChange={setPage} />}
     </div>

@@ -120,7 +120,7 @@ export default function StoresPage() {
                 }
               />
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto rounded-md border border-border">
                 <Table>
                   <TableHeader>
                     <TableRow>

@@ -1,5 +1,6 @@
 import * as React from 'react';
 import Link from 'next/link';
+import { Button } from './button';
 
 interface PageHeaderProps {
   title: string;
@@ -8,6 +9,7 @@ interface PageHeaderProps {
     href: string;
     label: string;
     icon?: React.ReactNode;
+    onNavigate?: () => void;
   };
 }
 
@@ -19,13 +21,17 @@ export function PageHeader({ title, description, actionLink }: PageHeaderProps) 
         {description && <p className="text-muted-foreground">{description}</p>}
       </div>
       {actionLink && (
-        <Link
-          href={actionLink.href}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
-        >
-          {actionLink.icon}
-          {actionLink.label}
-        </Link>
+        <Button asChild className="gap-2 self-start md:self-auto">
+          <Link href={actionLink.href} onNavigate={actionLink.onNavigate
+            ? (event) => {
+                event.preventDefault();
+                actionLink.onNavigate?.();
+              }
+            : undefined}>
+            {actionLink.icon}
+            {actionLink.label}
+          </Link>
+        </Button>
       )}
     </div>
   );

@@ -21,19 +21,19 @@ export function StatCard({
   return (
     <div
       className={cn(
-        'rounded-xl border border-card bg-card text-card-foreground shadow-sm p-6',
+        'rounded-lg border border-border bg-card text-card-foreground p-4 xl:p-5',
         className,
       )}
     >
-      <div className='flex flex-col space-y-2'>
-        <div className='flex items-center justify-between'>
+      <div className='flex flex-col space-y-3'>
+        <div className='flex items-center justify-between gap-2'>
           <p className='text-sm text-muted-foreground'>{title}</p>
-          {icon && <div className='p-2 rounded-md bg-primary/10 text-primary'>{icon}</div>}
+          {icon && <div className='p-2 rounded-md shrink-0 bg-accent text-accent-foreground'>{icon}</div>}
         </div>
-        <div className='text-2xl font-semibold text-foreground'>{value}</div>
+        <div className='text-3xl font-semibold tabular-nums text-foreground'>{value}</div>
         {subtitle && <p className='text-sm text-muted-foreground'>{subtitle}</p>}
         {trend && (
-          <div className={cn('flex items-center gap-1 text-xs font-medium', trend.positive ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive')}>
+          <div className={cn('flex items-center gap-1 text-xs font-medium', trend.positive ? 'text-success-ink' : 'text-danger')}>
             {trend.positive ? '↑' : '↓'} {trend.value}
           </div>
         )}

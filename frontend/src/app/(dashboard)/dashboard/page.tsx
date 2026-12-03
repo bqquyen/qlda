@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { StatCard } from '@/components/ui/stat-card';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Users, Store, Clock, FileCheck } from 'lucide-react';
 import { api, apiError } from '@/lib/api';
@@ -36,25 +35,18 @@ export default function DashboardPage() {
 
   return (
     <div className='space-y-6'>
-      <div className='flex flex-col md:flex-row md:items-center justify-between gap-4'>
-        <div>
-          <h1 className='text-2xl font-bold text-foreground'>Tổng quan</h1>
-          <p className='text-muted-foreground'>
-            Thống kê tổng quan hệ thống quản lý nhân sự
-          </p>
-        </div>
-        <div className='flex items-center gap-2'>
-          <Badge variant='secondary'>Hệ thống hoạt động bình thường</Badge>
-        </div>
+      <div>
+        <h1 className="text-3xl font-bold tracking-tight text-foreground">Tổng quan</h1>
+        <p className="text-muted-foreground">Thống kê tổng quan hệ thống quản lý nhân sự</p>
       </div>
 
-      <div className='grid gap-4 md:grid-cols-2 lg:grid-cols-4'>
+      <div className='grid gap-4 sm:grid-cols-2 xl:grid-cols-4'>
         {stats.map(({ title, value, icon }) => value !== undefined && (
           <StatCard key={title} title={title} value={value} icon={icon} />
         ))}
       </div>
 
-      <div className='grid gap-4 md:grid-cols-3 lg:grid-cols-4'>
+      <div className='grid gap-4 sm:grid-cols-2 xl:grid-cols-4'>
         <Card className='flex flex-col'>
           <CardHeader>
             <CardTitle className='text-sm font-semibold text-foreground'>Lịch làm việc hôm nay</CardTitle>
@@ -66,7 +58,7 @@ export default function DashboardPage() {
             <p>{data.schedules} ca làm</p>
           </CardContent>
           <CardFooter>
-            <Link href='/schedules' className='w-full text-sm text-primary hover:underline font-medium'>Xem tất cả</Link>
+            <Link href='/schedules' className='w-full text-sm text-brand-ink hover:underline font-medium'>Xem tất cả</Link>
           </CardFooter>
         </Card>
 
@@ -81,7 +73,7 @@ export default function DashboardPage() {
             <EmptyState title='Không có yêu cầu' description='Tính năng nghỉ phép sẽ được triển khai trong Phase 4' />
           </CardContent>
           <CardFooter>
-            <button className='w-full text-sm text-primary hover:underline font-medium'>Xem tất cả</button>
+            <button className='w-full text-sm text-brand-ink hover:underline font-medium'>Xem tất cả</button>
           </CardFooter>
         </Card>
 
@@ -96,7 +88,7 @@ export default function DashboardPage() {
             <EmptyState title='Chưa có dữ liệu' description='Tính năng chấm công sẽ được triển khai trong Phase 4' />
           </CardContent>
           <CardFooter>
-            <button className='w-full text-sm text-primary hover:underline font-medium'>Xem tất cả</button>
+            <button className='w-full text-sm text-brand-ink hover:underline font-medium'>Xem tất cả</button>
           </CardFooter>
         </Card>
 
@@ -111,7 +103,7 @@ export default function DashboardPage() {
             <EmptyState title='Chưa có dữ liệu' description='Tính năng bảng lương sẽ được triển khai trong Phase 5' />
           </CardContent>
           <CardFooter>
-            <button className='w-full text-sm text-primary hover:underline font-medium'>Xem tất cả</button>
+            <button className='w-full text-sm text-brand-ink hover:underline font-medium'>Xem tất cả</button>
           </CardFooter>
         </Card>
       </div>

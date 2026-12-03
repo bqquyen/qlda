@@ -9,6 +9,8 @@ import viLocale from '@fullcalendar/react/locales/vi';
 import '@fullcalendar/react/skeleton.css';
 import '@fullcalendar/react/themes/classic/theme.css';
 import '@fullcalendar/react/themes/classic/palette.css';
+import styles from './calendar.module.css';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useEmployees } from '@/hooks/employees/useEmployees';
@@ -18,7 +20,7 @@ import { useShifts } from '@/hooks/shifts/useShifts';
 import { useStores } from '@/hooks/stores/useStores';
 import { apiError } from '@/lib/api';
 
-const selectClass = 'w-full rounded-md border bg-background p-2 text-sm';
+const selectClass = 'h-10 min-w-0 w-full rounded-md border border-input bg-card px-3 text-sm focus-visible:outline-ring';
 const plugins = [dayGrid, timeGrid, classicTheme];
 
 function moveDay(day: string, offset: number) {
@@ -40,7 +42,7 @@ export default function SchedulesPage() {
   const schedules = useSchedules({ ...range, employee_id: employee, store_id: store }, personal, !!role && !!range);
   const mutations = useScheduleMutations();
 
-  if (profile.isError) return <p role="alert">{apiError(profile.error)}</p>;
+  if (profile.isError) return <p role="alert" className="text-sm text-danger">{apiError(profile.error)}</p>;
   if (!role) return <p>Đang tải...</p>;
 
   const rows = schedules.data?.data ?? [];
@@ -53,6 +55,8 @@ export default function SchedulesPage() {
       id: String(row.id),
       title: [row.status === 'cancelled' ? 'Đã hủy' : '', personal ? '' : row.employee?.name, row.shift.name].filter(Boolean).join(' · '),
       start: row.work_date + 'T' + start,
+      color: row.status === 'cancelled' ? 'var(--destructive)' : 'var(--success)',
+      contrastColor: row.status === 'cancelled' ? 'var(--destructive-foreground)' : 'var(--success-foreground)',
       end: endDate + 'T' + end,
     }];
   });
@@ -94,26 +98,31 @@ export default function SchedulesPage() {
         cancel={() => {
           if (editing && window.confirm('Hủy lịch làm việc này?')) void run(() => mutations.deleteSchedule(editing.id));
         }} />}
-      {error && <p role="alert">{error}</p>}
-      {schedules.isFetching && <p role="status">Đang tải lịch...</p>}
-      {schedules.isError && <p role="alert">{apiError(schedules.error)}</p>}
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      {schedules.isFetching && <p role="status" className="text-sm text-muted-foreground">Đang tải lịch...</p>}
+      {schedules.isError && <p role="alert" className="text-sm text-danger">{apiError(schedules.error)}</p>}
       {schedules.isSuccess && !rows.length && <p>Không có lịch trong khoảng thời gian này.</p>}
-      <FullCalendar plugins={plugins} initialView="dayGridMonth" firstDay={1}
-        headerToolbar={{ start: 'prev,next today', center: 'title', end: 'dayGridMonth,timeGridWeek,timeGridDay' }}
-        locale={viLocale}
-        datesSet={({ startStr, endStr }) => {
-          setRange({ start_date: startStr.slice(0, 10), end_date: moveDay(endStr.slice(0, 10), -1) });
-        }}
-        events={events}
-        eventClick={({ event }) => {
-          const row = rows.find((item) => String(item.id) === event.id);
-          if (!personal && row && !busy && ['scheduled', 'cancelled'].includes(row.status)) {
-            setError('');
-            setEditing(row);
-          }
-        }}
-      />
-
+      <div className={cn(styles.calendar, "overflow-x-auto rounded-lg border bg-card p-3 md:p-5")}>
+        <FullCalendar plugins={plugins} initialView="dayGridMonth" firstDay={1}
+          headerToolbarClass={styles.toolbar}
+          toolbarTitleClass={styles.title}
+          dayHeaderClass={styles.dayHeader}
+          headerToolbar={{ start: 'prev,next today', center: 'title', end: 'dayGridMonth,timeGridWeek,timeGridDay' }}
+          locale={viLocale}
+          datesSet={({ startStr, endStr }) => {
+            setRange({ start_date: startStr.slice(0, 10), end_date: moveDay(endStr.slice(0, 10), -1) });
+          }}
+          eventDisplay="block"
+          events={events}
+          eventClick={({ event }) => {
+            const row = rows.find((item) => String(item.id) === event.id);
+            if (!personal && row && !busy && ['scheduled', 'cancelled'].includes(row.status)) {
+              setError('');
+              setEditing(row);
+            }
+          }}
+        />
+      </div>
     </div>
   );
 }
@@ -140,7 +149,7 @@ function ScheduleFilters({ store, employee, onStore, onEmployee }: {
         <option value="">Tất cả nhân viên</option>
         {employees.data?.data.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select>
-      {(stores.isError || employees.isError) && <p role="alert">{apiError(stores.error || employees.error)}</p>}
+      {(stores.isError || employees.isError) && <p role="alert" className="text-sm text-danger">{apiError(stores.error || employees.error)}</p>}
     </div>
   );
 }
@@ -160,7 +169,7 @@ function ScheduleForm({ schedule, store, busy, save, cancel, close }: {
   const storeId = selected?.store?.id ?? (employeeId === schedule?.employee_id ? schedule.store_id : undefined);
   const shifts = useShifts({ store_id: storeId, is_active: true, per_page: 100 });
   return (
-    <form onSubmit={save} className="space-y-3 rounded-md border p-4">
+    <form onSubmit={save} className="space-y-3 rounded-lg border bg-card p-4">
       <h2 className="font-semibold">{schedule ? 'Cập nhật phân công' : 'Phân công ca'}</h2>
       <Input aria-label="Tìm nhân viên để phân công" placeholder="Tìm nhân viên" value={search} onChange={(event) => setSearch(event.target.value)} />
       <select className={selectClass} required aria-label="Nhân viên được phân công" name="employee_id"
@@ -181,7 +190,7 @@ function ScheduleForm({ schedule, store, busy, save, cancel, close }: {
       {schedule && <select className={selectClass} aria-label="Trạng thái" name="status" defaultValue={schedule.status}>
         <option value="scheduled">Đã phân công</option><option value="cancelled">Đã hủy</option>
       </select>}
-      {(employees.isError || shifts.isError) && <p role="alert">{apiError(employees.error || shifts.error)}</p>}
+      {(employees.isError || shifts.isError) && <p role="alert" className="text-sm text-danger">{apiError(employees.error || shifts.error)}</p>}
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy || !storeId} type="submit">Lưu</Button>
         <Button disabled={busy} type="button" variant="outline" onClick={close}>Đóng</Button>

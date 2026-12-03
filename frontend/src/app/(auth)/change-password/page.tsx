@@ -79,7 +79,7 @@ export default function ChangePasswordPage() {
                         {...form.register('current_password')}
                       />
                       {form.formState.errors.current_password && (
-                        <p className="text-sm text-destructive">{form.formState.errors.current_password.message}</p>
+                        <p className="text-sm text-danger">{form.formState.errors.current_password.message}</p>
                       )}
                     </div>
                     <div className="relative">
@@ -92,7 +92,7 @@ export default function ChangePasswordPage() {
                         {...form.register('password')}
                       />
                       {form.formState.errors.password && (
-                        <p className="text-sm text-destructive">{form.formState.errors.password.message}</p>
+                        <p className="text-sm text-danger">{form.formState.errors.password.message}</p>
                       )}
                     </div>
                     <div className="relative">
@@ -105,7 +105,7 @@ export default function ChangePasswordPage() {
                         {...form.register('password_confirmation')}
                       />
                       {form.formState.errors.password_confirmation && (
-                        <p className="text-sm text-destructive">{form.formState.errors.password_confirmation.message}</p>
+                        <p className="text-sm text-danger">{form.formState.errors.password_confirmation.message}</p>
                       )}
                     </div>
                   </div>

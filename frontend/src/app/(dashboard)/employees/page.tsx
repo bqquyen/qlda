@@ -2,7 +2,9 @@
 
 import * as React from 'react';
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { EmployeeForm } from '@/components/hrm/employee-form';
 import { Plus } from 'lucide-react';
 import { useEmployees, useEmployeeMutations } from '@/hooks/employees/useEmployees';
 import { usePositions } from '@/hooks/positions/usePositions';
@@ -23,7 +25,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 
 export default function EmployeesPage() {
   const { showToast } = useToast();
-  const router = useRouter();
   const profile = useProfile();
   const stores = useStores({ per_page: 100 });
   const positions = usePositions({ per_page: 100 });
@@ -35,6 +36,13 @@ export default function EmployeesPage() {
   const [page, setPage] = useState(1);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<number | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [formId, setFormId] = useState<number | null>(null);
+  const formTrigger = React.useRef<HTMLElement | null>(null);
+
+  function openForm(id: number) {
+    formTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setFormId(id);
+  }
 
   const { data, isLoading, isError, error, refetch } = useEmployees({
     search: search || undefined,
@@ -88,6 +96,7 @@ export default function EmployeesPage() {
           {
             href: '/employees/create',
             label: 'Thêm nhân viên',
+            onNavigate: () => openForm(0),
             icon: <Plus className="h-4 w-4" />,
           }
         }
@@ -149,7 +158,7 @@ export default function EmployeesPage() {
                 }
               />
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto rounded-md border border-border">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -175,12 +184,11 @@ export default function EmployeesPage() {
                         </TableCell>
                         <TableCell className="text-right">
                           {(admin || employee.user?.role?.slug === 'employee') &&
-                          <Button
-                            size="sm"
-                            onClick={() => router.push(`/employees/${employee.id}/edit`)}
-                            className="text-sm"
-                          >
-                            Sửa
+                          <Button asChild size="sm" variant="outline" className="mr-2">
+                            <Link href={`/employees/${employee.id}/edit`} onNavigate={(event) => {
+                              event.preventDefault();
+                              openForm(employee.id);
+                            }}>Sửa</Link>
                           </Button>}
                           {admin &&
                           <Button
@@ -210,6 +218,17 @@ export default function EmployeesPage() {
         />
       </div>
 
+      <Dialog open={formId !== null} onOpenChange={(open) => { if (!open) setFormId(null); }}>
+        <DialogContent className="max-w-2xl" aria-describedby={undefined} onCloseAutoFocus={(event) => {
+          if (formTrigger.current?.isConnected) {
+            event.preventDefault();
+            formTrigger.current.focus();
+          }
+        }}>
+          <DialogTitle>{formId ? 'Sửa nhân viên' : 'Thêm nhân viên'}</DialogTitle>
+          {formId !== null && <EmployeeForm id={formId} onClose={() => setFormId(null)} />}
+        </DialogContent>
+      </Dialog>
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}

@@ -1,115 +1,86 @@
 "use client";
 
-import * as React from 'react';
+import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { Search, Bell, Moon, Sun, Menu, User } from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import { useTheme } from 'next-themes';
+import { Bell, ChevronDown, ChevronRight, Moon, Sun, User, Search } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
+  DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
-interface TopbarProps {
-  isCollapsed?: boolean;
-  setIsCollapsed?: (collapsed: boolean) => void;
-  user?: {
-    name: string;
-    email: string;
-    role: string;
-  };
+const labels: Record<string, string> = {
+  dashboard: 'Tổng quan', employees: 'Nhân viên', stores: 'Cửa hàng',
+  positions: 'Chức vụ', shifts: 'Ca làm', schedules: 'Lịch làm việc',
+  attendance: 'Chấm công', leaves: 'Nghỉ phép', exchanges: 'Đổi ca',
+  payroll: 'Bảng lương', reports: 'Báo cáo', settings: 'Cài đặt', profile: 'Hồ sơ cá nhân',
+};
+
+export function Topbar({ user, onLogout, navigation }: {
+  user?: { name: string; email: string; role: string };
   onLogout: () => void;
-  onThemeChange: (theme: 'light' | 'dark') => void;
-  theme: 'light' | 'dark';
-}
+  navigation: ReactNode;
+}) {
+  const [section, nested] = usePathname().split('/').filter(Boolean);
+  const label = section === 'schedules' && user?.role === 'employee' ? 'Lịch làm việc của tôi' : labels[section];
+  const { resolvedTheme, setTheme } = useTheme();
 
-export function Topbar({
-  isCollapsed,
-  setIsCollapsed,
-  user,
-  onLogout,
-  onThemeChange,
-  theme,
-}: TopbarProps) {
   return (
-    <header className='sticky top-0 z-40 flex h-14 items-center border-b border-border bg-background/90 backdrop-blur px-4 shrink-0'>
-      <div className='flex items-center gap-4'>
-        <button
-          onClick={() => setIsCollapsed?.(!isCollapsed)}
-          aria-label='Thu gọn menu'
-          className='rounded-md p-2 hover:bg-accent md:hidden'
-        >
-          <Menu className='h-5 w-5' />
-        </button>
-
-        <div className='flex-1 hidden md:flex'>
-          <div className='relative'>
-            <Search className='absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground' />
-            <input
-              type='text'
-              placeholder='Tìm kiếm...'
-              className='h-9 pl-9 pr-3 text-sm border border-input rounded-md bg-background focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50'
-            />
-          </div>
-        </div>
-
-        <div className='flex items-center gap-2'>
-          <button
-            onClick={() => onThemeChange(theme === 'light' ? 'dark' : 'light')}
-            aria-label='Chuyển chế độ tối'
-            className='rounded-md p-2 hover:bg-accent'
-          >
-            {theme === 'light' ? (
-              <Moon className='h-5 w-5' />
-            ) : (
-              <Sun className='h-5 w-5' />
-            )}
-          </button>
-
-          <button className='hidden sm:flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium bg-secondary text-secondary-foreground hover:bg-secondary/80'>
-            <Bell className='h-4 w-4' />
-            <span>Thông báo</span>
-          </button>
-        </div>
-
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button className='flex items-center gap-2 rounded-full bg-primary text-primary-foreground px-2.5 py-1.5'>
-              <div className='h-6 w-6 rounded-full bg-primary/20 flex items-center justify-center overflow-hidden'>
-                <User className='h-3 w-3 text-primary-foreground' />
-              </div>
-              {!isCollapsed && user && (
-                <div className='hidden md:flex flex-col items-end leading-none'>
-                  <span className='text-sm font-semibold text-foreground'>{user.name}</span>
-                  <span className='text-xs text-muted-foreground'>
-                    {user.role.charAt(0).toUpperCase() + user.role.slice(1)}
-                  </span>
-                </div>
-              )}
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align='end' className='w-48'>
-            <DropdownMenuLabel className='font-normal text-xs uppercase tracking-wider text-muted-foreground'>
-              Tài khoản
-            </DropdownMenuLabel>
-            <DropdownMenuItem>
-              <Link
-                href='/profile'
-                className='flex items-center gap-2'
-              >
-                <User className='h-4 w-4' />
-                Hồ sơ cá nhân
-              </Link>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem className='text-destructive' onSelect={onLogout}>
-              Đăng xuất
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+    <header className="flex h-16 shrink-0 items-center gap-2 border-b border-border bg-card px-3 md:gap-4 md:px-6">
+      {navigation}
+      <nav aria-label="Đường dẫn" className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+        {section !== 'dashboard' && (
+          <>
+            <Link href="/dashboard" className="hidden shrink-0 text-muted-foreground hover:text-brand-ink sm:inline">Tổng quan</Link>
+            <ChevronRight className="hidden size-4 shrink-0 text-muted-foreground sm:block" />
+          </>
+        )}
+        {nested ? (
+          <>
+            <Link href={'/' + section} className="truncate text-muted-foreground hover:text-brand-ink">{label}</Link>
+            <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+            <span aria-current="page" className="truncate font-medium">{nested === 'create' ? 'Thêm mới' : 'Chỉnh sửa'}</span>
+          </>
+        ) : <span aria-current="page" className="truncate font-medium">{label}</span>}
+      </nav>
+      <div className="hidden items-center gap-1 text-muted-foreground xl:flex">
+        <Search className="size-4" />
+        <input type="search" aria-label="Tìm kiếm" placeholder="Tìm kiếm..." className="h-8 w-28 rounded-md bg-background px-2 text-sm focus-visible:outline-ring" />
       </div>
+      <Button type="button" variant="ghost" size="icon" aria-label="Chuyển chế độ sáng hoặc tối"
+        className="shrink-0" onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}>
+        <Moon className="size-4 dark:hidden" />
+        <Sun className="hidden size-4 dark:block" />
+      </Button>
+      <Button variant="ghost" size="icon" className="hidden shrink-0 sm:inline-flex" aria-label="Thông báo">
+        <Bell className="size-4" />
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" aria-label="Tài khoản" className="shrink-0 gap-2 px-2">
+            <span className="grid size-7 place-items-center rounded-md bg-accent text-accent-foreground">
+              <User className="size-4" />
+            </span>
+            <span className="hidden max-w-40 truncate md:inline">{user?.name}</span>
+            <ChevronDown className="hidden size-3 text-muted-foreground sm:block" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuLabel>
+            <span className="block truncate">{user?.name ?? 'Tài khoản'}</span>
+            <span className="block truncate text-xs font-normal text-muted-foreground">{user?.email}</span>
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem asChild>
+            <Link href="/profile" className="flex items-center gap-2">
+              <User className="size-4" /> Hồ sơ cá nhân
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem className="text-danger" onSelect={onLogout}>Đăng xuất</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </header>
   );
 }

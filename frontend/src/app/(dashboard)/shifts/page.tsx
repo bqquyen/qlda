@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/ui/page-header';
 import { Pagination } from '@/components/ui/pagination';
 import { RecordForm } from '@/components/ui/record-form';
@@ -77,7 +78,7 @@ export default function ShiftsPage() {
       {(error || shifts.isError || stores.isError || positions.isError) && <p role="alert">
         {error || apiError(shifts.error || stores.error || positions.error)}
       </p>}
-      {shifts.data && <Table>
+      {shifts.data && <div className="overflow-x-auto rounded-lg border bg-card"><Table>
         <TableHeader><TableRow>
           <TableHead>Ca làm</TableHead><TableHead>Cửa hàng</TableHead><TableHead>Giờ làm</TableHead><TableHead>Trạng thái</TableHead><TableHead>Thao tác</TableHead>
         </TableRow></TableHeader>
@@ -85,7 +86,7 @@ export default function ShiftsPage() {
           {shifts.data.data.map((shift) => <TableRow key={shift.id}>
             <TableCell>{shift.name} · {shift.code}</TableCell><TableCell>{shift.store?.name}</TableCell>
             <TableCell>{shift.start_time.slice(0, 5)} – {shift.end_time.slice(0, 5)}{shift.end_time < shift.start_time && ' (+1 ngày)'}</TableCell>
-            <TableCell>{shift.is_active ? 'Hoạt động' : 'Ngừng hoạt động'}</TableCell>
+            <TableCell><Badge variant={shift.is_active ? 'success' : 'secondary'}>{shift.is_active ? 'Hoạt động' : 'Ngừng hoạt động'}</Badge></TableCell>
             <TableCell className="space-x-2">
               <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(shift)}>Sửa</Button>
               <Button size="sm" variant="outline" disabled={busy} onClick={() =>
@@ -102,7 +103,7 @@ export default function ShiftsPage() {
           </TableRow>)}
           {!shifts.data.data.length && <TableRow><TableCell colSpan={5}>Không có ca làm.</TableCell></TableRow>}
         </TableBody>
-      </Table>}
+      </Table></div>}
       {shifts.data && shifts.data.meta.last_page > 1 && <Pagination currentPage={page}
         lastPage={shifts.data.meta.last_page} onPageChange={setPage} />}
     </div>

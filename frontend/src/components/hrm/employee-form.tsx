@@ -9,7 +9,7 @@ import { useProfile } from '@/hooks/profile/useProfile';
 import { useStores } from '@/hooks/stores/useStores';
 import { api, apiError } from '@/lib/api';
 
-export function EmployeeForm({ id = 0 }: { id?: number }) {
+export function EmployeeForm({ id = 0, onClose }: { id?: number; onClose?: () => void }) {
   const router = useRouter();
   const employee = useEmployee(id);
   const profile = useProfile();
@@ -21,7 +21,7 @@ export function EmployeeForm({ id = 0 }: { id?: number }) {
     enabled: !id,
   });
   const actions = useEmployeeMutations();
-  const close = () => router.push('/employees');
+  const close = onClose ?? (() => router.push('/employees'));
   const error = employee.error || stores.error || positions.error || roles.error || profile.error;
   if (error) return <p role="alert">{apiError(error)}</p>;
   if (employee.isLoading || stores.isLoading || positions.isLoading || roles.isLoading || profile.isLoading) return <p>Đang tải...</p>;
@@ -48,7 +48,7 @@ export function EmployeeForm({ id = 0 }: { id?: number }) {
     { name: 'is_active', label: 'Hoạt động', type: 'checkbox', value: row?.is_active ?? true },
   ];
 
-  return <RecordForm title={id ? 'Sửa nhân viên' : 'Thêm nhân viên'} fields={fields} close={close} save={(form) => {
+  return <RecordForm title={onClose ? undefined : id ? 'Sửa nhân viên' : 'Thêm nhân viên'} fields={fields} close={close} save={(form) => {
     const data = {
       name: String(form.get('name')), email: String(form.get('email')),
       position_id: Number(form.get('position_id')), employee_code: String(form.get('employee_code')),

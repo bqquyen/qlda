@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import { cn } from '@/lib/utils';
 import { apiError } from '@/lib/api';
 import { Button } from './button';
 import { Input } from './input';
@@ -17,7 +18,7 @@ export interface RecordField {
 }
 
 export function RecordForm({ title, fields, save, close }: {
-  title: string;
+  title?: string;
   fields: RecordField[];
   save: (data: FormData) => Promise<unknown>;
   close: () => void;
@@ -40,14 +41,14 @@ export function RecordForm({ title, fields, save, close }: {
   }
 
   return (
-    <form onSubmit={submit} className="max-w-2xl space-y-4 rounded-md border p-4">
-      <h2 className="text-lg font-semibold">{title}</h2>
+    <form onSubmit={submit} className={cn("space-y-4", title && "max-w-2xl rounded-lg border bg-card p-4 sm:p-6")}>
+      {title && <h1 className="text-xl font-semibold">{title}</h1>}
       <div className="grid gap-3 sm:grid-cols-2">
         {fields.map(({ name, label, type, value, required, min, maxLength, options }) => (
           <label key={name} className="space-y-1 text-sm">
             <span>{label}</span>
             {options ? (
-              <select className="h-10 w-full rounded-md border bg-background px-3" name={name} required={required}
+              <select className="h-10 w-full rounded-md border border-input bg-background px-3 focus-visible:outline-ring" name={name} required={required}
                 defaultValue={String(value ?? '')}>
                 <option value="">Chọn {label.toLowerCase()}</option>
                 {options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
@@ -62,7 +63,7 @@ export function RecordForm({ title, fields, save, close }: {
           </label>
         ))}
       </div>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       <div className="flex gap-2">
         <Button type="submit" disabled={busy}>Lưu</Button>
         <Button type="button" variant="outline" disabled={busy} onClick={close}>Đóng</Button>

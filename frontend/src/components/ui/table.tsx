@@ -24,7 +24,7 @@ interface TableHeaderProps extends React.HTMLAttributes<HTMLTableSectionElement>
 
 const TableHeader = React.forwardRef<HTMLTableSectionElement, TableHeaderProps>(
   ({ className, children, ...props }, ref) => (
-    <thead ref={ref} className={cn('text-xs', className)} {...props}>
+    <thead ref={ref} className={cn('bg-muted text-xs', className)} {...props}>
       {children}
     </thead>
   ),
@@ -63,7 +63,7 @@ interface TableRowProps extends React.HTMLAttributes<HTMLTableRowElement> {
 
 const TableRow = React.forwardRef<HTMLTableRowElement, TableRowProps>(
   ({ className, children, ...props }, ref) => (
-    <tr ref={ref} className={cn('hover:bg-muted', className)} {...props}>
+    <tr ref={ref} className={cn('border-b last:border-b-0 hover:bg-accent/40', className)} {...props}>
       {children}
     </tr>
   ),
@@ -79,7 +79,7 @@ const TableHead = React.forwardRef<HTMLTableCellElement, TableHeadProps>(
     <th
       ref={ref}
       className={cn(
-        'text-xs font-medium text-muted-foreground',
+        'whitespace-nowrap px-3 py-3 text-xs font-semibold text-foreground',
         className,
       )}
       {...props}
@@ -96,7 +96,7 @@ interface TableCellProps extends React.TdHTMLAttributes<HTMLTableCellElement> {
 
 const TableCell = React.forwardRef<HTMLTableCellElement, TableCellProps>(
   ({ className, children, ...props }, ref) => (
-    <td ref={ref} className={cn('p-2', className)} {...props}>
+    <td ref={ref} className={cn('px-3 py-2.5 align-middle', className)} {...props}>
       {children}
     </td>
   ),

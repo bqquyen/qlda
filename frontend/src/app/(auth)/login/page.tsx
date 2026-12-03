@@ -5,12 +5,12 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useRouter } from 'next/navigation';
-import { api } from '@/lib/api';
+import { api, apiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { Mail, Lock, Loader2, Flame } from 'lucide-react';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
 
 const loginSchema = z.object({
   email: z.string().email('Email không đúng định dạng.'),
@@ -23,6 +23,7 @@ export default function LoginPage() {
   const router = useRouter();
   const { showToast } = useToast();
   const [isLoading, setIsLoading] = React.useState(false);
+  const [submitError, setSubmitError] = React.useState('');
 
   const form = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
@@ -31,6 +32,7 @@ export default function LoginPage() {
 
   const onSubmit = async (data: LoginFormData) => {
     setIsLoading(true);
+    setSubmitError('');
     try {
       await api.get('/sanctum/csrf-cookie');
       const response = await api.post('/api/auth/login', data);
@@ -39,76 +41,62 @@ export default function LoginPage() {
         router.push('/dashboard');
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Đăng nhập thất bại';
-      showToast({
-        title: message,
-        variant: 'destructive',
-      });
+      setSubmitError(apiError(error));
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div className='flex min-h-screen w-full flex-col justify-center bg-background px-4 lg:px-8 xl:px-12'>
-      <div className='flex flex-col items-center justify-center min-h-auto w-full flex-1 max-w-2xl'>
-        <div className='flex max-w-[570px] flex-col gap-4 px-4 py-10 lg:px-12 lg:py-16'>
-          <div className='flex flex-col gap-2'>
-            <Card className='flex flex-col items-start justify-start gap-4 border-transparent p-0 shadow-none'>
-              <CardHeader className='flex flex-col items-start justify-start gap-1 px-0 pt-0'>
-                <div className='flex items-center gap-2'>
-                  <Flame className='h-5 w-5 text-primary' />
-                  <CardTitle className='text-2xl font-bold leading-none tracking-tight text-foreground'>Chào mừng</CardTitle>
-                </div>
-                <CardDescription className='text-sm text-muted-foreground'>
-                  Đăng nhập vào hệ thống quản lý nhân sự A Choén
-                </CardDescription>
-              </CardHeader>
-              <CardContent className='flex flex-col gap-4 p-6 pt-0'>
-                <form onSubmit={form.handleSubmit(onSubmit)} className='grid w-full gap-4'>
-                  <div className='grid gap-2'>
-                    <div className='relative'>
-                      <Mail className='absolute left-3 top-3 h-4 w-4 text-muted-foreground' />
-                      <Input
-                        id='email'
-                        type='email'
-                        placeholder='Email'
-                        className='pl-10'
-                        {...form.register('email')}
-                      />
-                      {form.formState.errors.email && (
-                        <p className='text-sm text-destructive'>{form.formState.errors.email.message}</p>
-                      )}
-                    </div>
-                    <div className='relative'>
-                      <Lock className='absolute left-3 top-3 h-4 w-4 text-muted-foreground' />
-                      <Input
-                        id='password'
-                        type='password'
-                        placeholder='Mật khẩu'
-                        className='pl-10'
-                        {...form.register('password')}
-                      />
-                      {form.formState.errors.password && (
-                        <p className='text-sm text-destructive'>{form.formState.errors.password.message}</p>
-                      )}
-                    </div>
-                  </div>
-                  <CardFooter className='flex items-center justify-between gap-2 p-0 pt-0'>
-                    <Button type='submit' className='w-full bg-primary text-primary-foreground hover:bg-primary-hover' disabled={isLoading}>
-                      {isLoading ? <Loader2 className='mr-2 h-4 w-4 animate-spin' /> : null} Đăng nhập
-                    </Button>
-                  </CardFooter>
-                </form>
-              </CardContent>
-            </Card>
-          </div>
-          <p className='text-xs text-center text-muted-foreground'>
-            {' '}
-            Hệ thống quản lý nhân sự nội bộ - A Choén
-          </p>
+    <main className="grid min-h-dvh bg-background lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="flex items-center gap-4 border-b-4 border-primary bg-sidebar px-6 py-7 text-sidebar-foreground lg:flex-col lg:items-start lg:justify-center lg:border-r-4 lg:border-b-0 lg:px-[12%]">
+        <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground lg:size-16">
+          <Flame className="size-6 lg:size-8" />
+        </span>
+        <div>
+          <p className="text-2xl font-semibold tracking-tight lg:text-5xl">A Choén HRM</p>
+          <p className="mt-1 text-sm text-sidebar-muted lg:mt-4 lg:text-base">Hệ thống quản lý nhân sự nội bộ</p>
         </div>
       </div>
-    </div>
+      <div className="grid place-items-center px-4 py-10 sm:p-10">
+        <Card className="w-full max-w-md">
+          <CardHeader className="p-6 sm:p-8">
+            <h1 className="text-3xl font-semibold tracking-tight">Đăng nhập</h1>
+            <p className="text-sm text-muted-foreground">Đăng nhập bằng tài khoản A Choén của bạn.</p>
+          </CardHeader>
+          <CardContent className="px-6 pb-6 sm:px-8 sm:pb-8">
+            <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-5">
+              <div className="grid gap-2">
+                <label htmlFor="email" className="text-sm font-medium">Email</label>
+                <div className="relative">
+                  <Mail aria-hidden="true" className="absolute left-3 top-3 size-4 text-muted-foreground" />
+                  <Input id="email" type="email" autoComplete="username" className="pl-10"
+                    aria-invalid={!!form.formState.errors.email}
+                    aria-describedby={form.formState.errors.email ? 'email-error' : undefined}
+                    {...form.register('email')} />
+                </div>
+                {form.formState.errors.email && <p id="email-error" className="text-sm text-danger">{form.formState.errors.email.message}</p>}
+              </div>
+              <div className="grid gap-2">
+                <label htmlFor="password" className="text-sm font-medium">Mật khẩu</label>
+                <div className="relative">
+                  <Lock aria-hidden="true" className="absolute left-3 top-3 size-4 text-muted-foreground" />
+                  <Input id="password" type="password" autoComplete="current-password" className="pl-10"
+                    aria-invalid={!!form.formState.errors.password}
+                    aria-describedby={form.formState.errors.password ? 'password-error' : undefined}
+                    {...form.register('password')} />
+                </div>
+                {form.formState.errors.password && <p id="password-error" className="text-sm text-danger">{form.formState.errors.password.message}</p>}
+              </div>
+              {submitError && <p role="alert" className="text-sm text-danger">{submitError}</p>}
+              <Button type="submit" className="w-full gap-2" disabled={isLoading}>
+                {isLoading && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}
+                Đăng nhập
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      </div>
+    </main>
   );
 }

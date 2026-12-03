@@ -17,7 +17,7 @@ export function ErrorState({
   return (
     <div className={cn('flex flex-col items-center justify-center py-12 text-center', className)}>
       <div className='h-16 w-16 rounded-full bg-destructive/10 flex items-center justify-center mb-4'>
-        <svg className='h-8 w-8 text-destructive' fill='none' viewBox='0 0 24 24' stroke='currentColor'>
+        <svg className='h-8 w-8 text-danger' fill='none' viewBox='0 0 24 24' stroke='currentColor'>
           <path strokeLinecap='round' strokeLinejoin='round' strokeWidth='1' d='M6 18L18 6M6 6l12 12' />
         </svg>
       </div>

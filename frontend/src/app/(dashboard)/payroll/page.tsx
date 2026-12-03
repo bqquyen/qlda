@@ -11,7 +11,7 @@ export default function PayrollPage() {
             Kỳ lương, tổng hợp giờ làm, tính lương
           </p>
         </div>
-        <Link href="/payroll/create" className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">
+        <Link href="/payroll/create" className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary-hover transition-colors">
           Tạo kỳ lương
         </Link>
       </div>
