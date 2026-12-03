@@ -1,23 +1,33 @@
+# --- Dependencies and generated caches ---
+.next/
+node_modules/
+vendor/
+.cache/
+.turbo/
+*.tsbuildinfo
+
+# --- Test output ---
+/coverage/
+/frontend/coverage/
+/backend/coverage/
+/test-results/
+/frontend/test-results/
+/backend/test-results/
+/playwright-report/
+/frontend/playwright-report/
+/playwright/.cache/
+/frontend/playwright/.cache/
+/.playwright-mcp/
+/frontend/.playwright-mcp/
+junit.xml
+junit-*.xml
+
 # --- Frontend (Next.js) ---
-frontend/.next/
 frontend/out/
-frontend/node_modules/
-frontend/.env.local
-frontend/.env.development.local
-frontend/.env.test.local
-frontend/.env.production.local
-frontend/npm-debug.log*
-frontend/yarn-debug.log*
-frontend/yarn-error.log*
 frontend/.vercel
 frontend/turbo/
-frontend/*.buildinfo
 
 # --- Backend (Laravel) ---
-backend/vendor/
-backend/node_modules/
-backend/.env
-backend/.env.production
 backend/bootstrap/cache/*.php
 backend/storage/*.key
 backend/storage/logs/*.log
@@ -52,6 +62,7 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# --- Environment (keep .env.example, ignore .env) ---
+# --- Local environment ---
 .env
-.env.local
+.env.*
+!.env.example
