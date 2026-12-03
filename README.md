@@ -10,7 +10,7 @@ Hệ thống quản lý nhân sự nội bộ cho chuỗi nhà hàng bò nướn
 
 **Database:** MySQL 8.0.
 
-**Infrastructure:** Docker & Docker Compose, Git, Environment variables, Ubuntu Linux.
+**Infrastructure:** Docker Desktop, Docker Compose, Git, Windows PowerShell.
 
 ## Cấu trúc repository
 
@@ -28,54 +28,67 @@ qlda/
 └── backend/                     # Laravel REST API
 ```
 
-## Yêu cầu hệ thống
+## Cài đặt trên Windows
 
-- Node.js ≥ 18
-- PHP ≥ 8.2
-- Composer ≥ 2.0
-- Docker & Docker Compose
-- MySQL 8.0 (nếu không dùng Docker)
+Dùng PowerShell và cài các công cụ sau trên Windows:
 
-## Cài đặt nhanh (Docker)
+- Git for Windows
+- Node.js ≥ 20.9 và npm
+- PHP ≥ 8.3 và Composer 2. Thêm PHP vào `PATH` và dùng `php --ini` để tìm file `php.ini`. Bật các extension `pdo_mysql`, `mbstring`, `openssl` và `fileinfo` nếu chưa bật.
+- Docker Desktop với WSL 2 backend. Khởi động Docker Desktop trước khi chạy các lệnh bên dưới.
 
-```bash
-# Clone repository
-git clone <repo-url>
-cd qlda
+### 1. Clone và khởi động dịch vụ
 
-# Khởi tạo các dịch vụ infra (MySQL, Redis, Mailhog, phpMyAdmin)
-docker compose up -d
-
-# Sao chép file env (tùy chọn)
-cp backend/.env.example backend/.env
-cp frontend/.env.example frontend/.env.local
-
-# Cài đặt dependencies backend
-cd backend && composer install
-cd ../frontend && npm install
+```powershell
+git clone https://github.com/bqquyen/qlda.git
+Set-Location qlda
+docker compose up -d --wait
 ```
 
-## Cài đặt Backend (Laravel)
+### 2. Cài đặt backend
 
-```bash
-cd backend
+Từ thư mục gốc repository, tạo file cấu hình nếu chưa có rồi mở bằng Notepad:
+
+```powershell
+Set-Location backend
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
+```
+
+Cập nhật các biến sau trong `backend/.env` để Laravel kết nối với MySQL của Docker Compose:
+
+```dotenv
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=qlda
+DB_USERNAME=qlda_user
+DB_PASSWORD=qlda_password
+```
+
+Lưu file rồi chạy các lệnh sau. Chỉ chạy `php artisan key:generate` khi `APP_KEY` còn trống.
+
+```powershell
 composer install
-cp .env.example .env
 php artisan key:generate
 php artisan migrate --seed
-php artisan serve
+php artisan serve --host=localhost --port=8000
 ```
 
-## Cài đặt Frontend (Next.js)
+Giữ cửa sổ PowerShell này mở để chạy API tại http://localhost:8000.
 
-```bash
-cd frontend
-npm install
-cp .env.example .env.local
-npm run dev
+### 3. Cài đặt frontend
+
+Mở cửa sổ PowerShell thứ hai tại thư mục gốc repository:
+
+```powershell
+Set-Location frontend
+if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
+npm.cmd ci
+npm.cmd run dev
 ```
 
-Truy cập: http://localhost:3000
+Mở http://localhost:3000 và đăng nhập bằng tài khoản demo bên dưới.
 
 ## Tài khoản demo (chỉ trong môi trường development)
 
