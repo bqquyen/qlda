@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: A Choén HRM Attendance API
-  version: '4B'
+  version: '4B.1'
   description: API chấm công dùng phiên đăng nhập Sanctum. Gửi X-XSRF-TOKEN khi ghi dữ liệu.
 servers:
   - url: /api
@@ -142,16 +142,17 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [check_in_at, check_out_at, reason, revision]
+              required: [check_in_at, check_out_at, reason, schedule_version, revision]
               properties:
                 check_in_at: {type: string, format: date-time, example: '2026-12-03T22:01:00+07:00'}
                 check_out_at: {type: [string, 'null'], format: date-time, example: '2026-12-04T06:02:00+07:00'}
                 reason: {type: string, minLength: 1, maxLength: 500}
+                schedule_version: {type: string, pattern: '^[0-9a-f]{64}$'}
                 revision: {type: integer, minimum: 0}
       responses:
         '200': {$ref: '#/components/responses/Saved'}
         '403': {$ref: '#/components/responses/Forbidden'}
-        '409': {description: Phiên bản đã cũ. Tải lại chi tiết trước khi gửi lại.}
+        '409': {description: Lịch hoặc bản ghi chấm công đã thay đổi. Tải lại và kiểm tra chi tiết trước khi gửi lại.}
         '422': {$ref: '#/components/responses/Invalid'}
 components:
   securitySchemes:
@@ -188,7 +189,7 @@ components:
         status: {type: integer}
     AttendanceStatus:
       type: string
-      enum: [not_checked_in, checked_in, completed, missing_checkout, absent]
+      enum: [not_checked_in, checked_in, completed, missing_checkout, absent, requires_reconciliation]
     Attendance:
       type: object
       properties:
@@ -213,6 +214,7 @@ components:
         late_minutes: {type: [integer, 'null']}
         early_leave_minutes: {type: [integer, 'null']}
         status: {$ref: '#/components/schemas/AttendanceStatus'}
+        schedule_version: {type: string, pattern: '^[0-9a-f]{64}$'}
         revision: {type: integer, minimum: 0}
     Label:
       type: object

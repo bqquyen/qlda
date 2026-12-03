@@ -18,6 +18,7 @@ class AttendanceCorrectionRequest extends FormRequest
         return [
             'check_in_at' => ['required', 'date_format:Y-m-d\TH:i:sP'],
             'check_out_at' => ['present', 'nullable', 'date_format:Y-m-d\TH:i:sP'],
+            'schedule_version' => ['required', 'string', 'regex:/^[0-9a-f]{64}$/'],
             'revision' => ['required', 'integer', 'min:0'],
             'reason' => ['required', 'string', 'max:500'],
         ];
@@ -33,6 +34,7 @@ class AttendanceCorrectionRequest extends FormRequest
             'reason.required' => 'Vui lòng nhập lý do điều chỉnh.',
             'reason.string' => 'Lý do điều chỉnh phải là văn bản.',
             'reason.max' => 'Lý do điều chỉnh không được vượt quá 500 ký tự.',
+            'schedule_version.*' => 'Phiên bản lịch không hợp lệ. Vui lòng tải lại dữ liệu.',
             'revision.required' => 'Thiếu phiên bản chấm công. Vui lòng tải lại dữ liệu.',
             'revision.*' => 'Phiên bản chấm công không hợp lệ.',
         ];

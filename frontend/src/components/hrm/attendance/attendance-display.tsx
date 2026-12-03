@@ -11,6 +11,7 @@ export const statusLabels: Record<AttendanceStatus, string> = {
   completed: 'Đã hoàn tất',
   missing_checkout: 'Thiếu giờ ra',
   absent: 'Vắng mặt',
+  requires_reconciliation: 'Cần đối soát',
 };
 
 export const selectClass = 'h-10 min-w-0 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-ring';
@@ -33,7 +34,7 @@ export function duration(seconds: number | null) {
 
 export function Status({ status }: { status: AttendanceStatus }) {
   const variant = status === 'completed' || status === 'checked_in' ? 'success'
-    : status === 'missing_checkout' || status === 'absent' ? 'warning' : 'secondary';
+    : status === 'missing_checkout' || status === 'absent' || status === 'requires_reconciliation' ? 'warning' : 'secondary';
 
   return <Badge variant={variant}>{statusLabels[status]}</Badge>;
 }

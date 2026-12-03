@@ -7,8 +7,8 @@ use App\Http\Requests\Api\V1\ShiftUpdateRequest;
 use App\Models\Shift;
 use App\Support\AssignmentReferences;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -163,6 +163,10 @@ class ShiftController extends BaseController
             Gate::authorize('update', $shift);
             if ($shift->workSchedules()->where('status', 'scheduled')->exists()) {
                 return $this->errorResponse('Không thể vô hiệu hóa ca làm đang được phân công', 422);
+            }
+
+            if ($shift->workSchedules()->withUnresolvedPunch()->exists()) {
+                throw ValidationException::withMessages(['shift' => 'Hãy đối soát ca chưa chấm công ra trước khi vô hiệu hóa ca làm.']);
             }
 
             $shift->update(['is_active' => false]);

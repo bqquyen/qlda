@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, type FormEvent } from 'react';
+import { isAxiosError } from 'axios';
 import { apiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -122,6 +123,7 @@ function apiTimestamp(value: string) {
 
 function AttendanceDetail({ id, onSaved }: { id: number; onSaved: () => void }) {
   const query = useAttendanceDetail(id);
+  const [conflict, setConflict] = useState(false);
   if (query.isPending) return <p role="status">Đang tải chi tiết…</p>;
   if (query.isError) return <p role="alert" className="text-danger">{apiError(query.error)}</p>;
   const { attendance: row, can_correct } = query.data;
@@ -134,17 +136,25 @@ function AttendanceDetail({ id, onSaved }: { id: number; onSaved: () => void }) 
         <p>{timestamp(row.scheduled_start_at)} – {timestamp(row.scheduled_end_at)}</p>
         <Status status={row.status} />
       </div>
-      {can_correct ? <CorrectionForm key={row.revision} row={row} onSaved={onSaved} reload={() => query.refetch()} /> : (
+      {conflict && <p role="alert" className="text-sm text-danger">
+        Dữ liệu đã thay đổi. Hãy kiểm tra lại nhân viên, ca và giờ thực tế trước khi lưu.
+      </p>}
+      {can_correct ? <CorrectionForm key={row.schedule_version + ':' + row.revision} row={row} onSaved={onSaved}
+        onConflict={() => setConflict(true)} reload={() => query.refetch()} /> : (
         <p className="text-sm text-muted-foreground">Ca này chưa thể điều chỉnh.</p>
       )}
     </div>
   );
 }
 
-function CorrectionForm({ row, onSaved, reload }: { row: Attendance; onSaved: () => void; reload: () => void }) {
+function CorrectionForm({ row, onSaved, onConflict, reload }: {
+  row: Attendance; onSaved: () => void; onConflict: () => void; reload: () => void;
+}) {
   const { correct } = useAttendanceActions();
+  const [stale, setStale] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (stale) return;
     const form = new FormData(event.currentTarget);
     const originalIn = String(form.get('check_in_at'));
     const originalOut = String(form.get('check_out_at'));
@@ -155,8 +165,15 @@ function CorrectionForm({ row, onSaved, reload }: { row: Attendance; onSaved: ()
         check_out_at: originalOut ? apiTimestamp(originalOut) : null,
         reason: String(form.get('reason')).trim(),
         revision: row.revision,
+        schedule_version: row.schedule_version,
       },
-    }).then(onSaved, () => undefined);
+    }).then(onSaved, async (error: unknown) => {
+      if (isAxiosError(error) && error.response?.status === 409) {
+        setStale(true);
+        onConflict();
+        await reload();
+      }
+    });
   }
 
   return (
@@ -178,7 +195,7 @@ function CorrectionForm({ row, onSaved, reload }: { row: Attendance; onSaved: ()
           <Button type="button" size="sm" variant="outline" onClick={reload}>Tải lại dữ liệu</Button>
         </div>
       )}
-      <Button type="submit" className="justify-self-start" disabled={correct.isPending}>{correct.isPending ? 'Đang lưu…' : 'Lưu điều chỉnh'}</Button>
+      <Button type="submit" className="justify-self-start" disabled={correct.isPending || stale}>{correct.isPending ? 'Đang lưu…' : 'Lưu điều chỉnh'}</Button>
     </form>
   );
 }

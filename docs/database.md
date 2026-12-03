@@ -320,3 +320,11 @@ Migration `2026_12_03_000002_add_attendance_snapshots` thêm ràng buộc duy nh
 Các cột mới gồm `scheduled_start_at` và `scheduled_end_at` (UTC), `scheduled_break_minutes`, `actual_work_seconds` và `revision`. Khi ghi chấm công lần đầu, snapshot giữ mốc lịch dự kiến để sửa định nghĩa ca sau này không làm thay đổi kết quả lịch sử. Cửa hàng lịch sử lấy từ `work_schedules.store_id`, được giữ bằng ràng buộc tham chiếu và khóa sửa lịch sau khi có dữ liệu chấm công. Bản ghi thiếu snapshot cũ hiển thị giờ dự kiến theo định nghĩa ca hiện có cho đến khi được điều chỉnh. Không backfill timestamp thực tế chưa biết.
 
 Bản ghi mới lưu vòng đời `checked_in` hoặc `completed`. Lịch được chuyển tương ứng sang `in_progress` hoặc `completed`. Các trạng thái vắng/thiếu giờ ra được suy ra khi đọc. `late_minutes` và `early_leave_minutes` là chỉ dấu độc lập. `audit_logs` lưu lịch sử hiệu chỉnh theo `action = attendance.corrected`, `table_name = attendances` và `record_id`.
+
+### Phase 4B.1 — Phiên bản lịch và rollback
+
+Migration `2026_12_03_000003_add_attendance_schedule_version` bổ sung bộ đếm `work_schedules.attendance_version`. Các ghi lịch nghiệp vụ tăng bộ đếm khi thay đổi dữ liệu liên quan. API dùng bộ đếm cùng thời gian ca hiệu lực để tạo `schedule_version` và kiểm tra mã này cùng `attendances.revision` dưới khóa trước khi hiệu chỉnh.
+
+Sao lưu cơ sở dữ liệu và xác minh khả năng khôi phục trước khi rollback. Rollback migration snapshot 4B giữ các cột giờ vào/ra gốc nhưng xóa snapshot ca, số giây thực tế và phiên bản bản ghi. Rollback 4B.1 xóa bộ đếm phiên bản lịch. Khi chạy lại migration, các cột này không tự khôi phục nội dung trước rollback. Đối chiếu bản sao lưu và nhật ký để phục hồi metadata đã xác minh trước khi dùng dữ liệu làm đầu vào lương. Tải lại mọi hộp thoại hiệu chỉnh đã mở trong thời gian triển khai.
+
+Giữ nguyên các hàng cũ không liên kết lịch để đối soát thủ công. Không suy đoán lịch, cửa hàng hoặc mốc giờ thiếu. Migration snapshot dừng trước khi thay đổi schema nếu có nhiều hàng cùng liên kết với một lịch. Đối soát và xử lý bản ghi trùng theo hồ sơ gốc trước khi chạy lại migration.

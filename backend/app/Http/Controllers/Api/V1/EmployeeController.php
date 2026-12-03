@@ -112,6 +112,9 @@ class EmployeeController extends BaseController
                 throw ValidationException::withMessages(['store_id' => 'Hãy hủy lịch làm việc trước khi chuyển cửa hàng.']);
             }
             if ($employee->isDirty('store_id')) {
+                if ($employee->workSchedules()->withUnresolvedPunch()->exists()) {
+                    throw ValidationException::withMessages(['store_id' => 'Hãy đối soát ca chưa chấm công ra trước khi chuyển cửa hàng.']);
+                }
                 AssignmentReferences::lockStore($employee->store_id);
             }
             if ($employee->isDirty('position_id')) {

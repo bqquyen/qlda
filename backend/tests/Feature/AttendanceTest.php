@@ -10,6 +10,7 @@ use App\Models\Shift;
 use App\Models\Store;
 use App\Models\User;
 use App\Models\WorkSchedule;
+use App\Services\AttendanceClock;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -108,7 +109,7 @@ class AttendanceTest extends TestCase
             ->assertUnprocessable();
         $this->postJson("$otherPath/check-in")->assertForbidden();
         $this->getJson($otherPath)->assertForbidden();
-        $this->patchJson("$path/correction", $this->correction())->assertForbidden();
+        $this->patchJson("$path/correction", $this->correction($schedule))->assertForbidden();
         $this->getJson('/api/attendances')->assertOk()->assertJsonPath('meta.total', 1);
 
         $user->employee()->update(['store_id' => $other->store_id]);
@@ -117,7 +118,7 @@ class AttendanceTest extends TestCase
             ->assertJsonMissingPath('data.attendance.employee.email')
             ->assertJsonMissingPath('data.attendance.employee.phone');
         $this->getJson($otherPath)->assertForbidden();
-        $this->patchJson("$otherPath/correction", $this->correction())->assertForbidden();
+        $this->patchJson("$otherPath/correction", $this->correction($other))->assertForbidden();
         $this->getJson('/api/attendances?store_id='.$other->store_id)->assertOk()->assertJsonPath('meta.total', 0);
         $this->getJson('/api/attendances?search='.$user->employee->employee_code.'&sort=employee_code')->assertOk()
             ->assertJsonPath('meta.total', 1);
@@ -134,10 +135,10 @@ class AttendanceTest extends TestCase
         $this->actingAs($user)->postJson("$path/check-in")->assertOk();
         $this->travelTo(now()->parse('2026-12-04 08:00:00 Asia/Ho_Chi_Minh'));
         $this->actingAs($this->user('manager', $schedule->store));
-        $this->patchJson("$path/correction", [...$this->correction(1), 'reason' => ' '])->assertUnprocessable();
-        $this->patchJson("$path/correction", [...$this->correction(1), 'check_out_at' => '2026-12-03T21:00:00+07:00'])->assertUnprocessable();
-        $this->patchJson("$path/correction", $this->correction())->assertConflict();
-        $this->patchJson("$path/correction", $this->correction(1))->assertOk()->assertJsonPath('data.revision', 2);
+        $this->patchJson("$path/correction", [...$this->correction($schedule, 1), 'reason' => ' '])->assertUnprocessable();
+        $this->patchJson("$path/correction", [...$this->correction($schedule, 1), 'check_out_at' => '2026-12-03T21:00:00+07:00'])->assertUnprocessable();
+        $this->patchJson("$path/correction", $this->correction($schedule))->assertConflict();
+        $this->patchJson("$path/correction", $this->correction($schedule, 1))->assertOk()->assertJsonPath('data.revision', 2);
         $audit = AuditLog::sole();
         $this->assertSame('attendance.corrected', $audit->action);
         $this->assertSame('in_progress', $audit->old_values['schedule_status']);
@@ -156,9 +157,9 @@ class AttendanceTest extends TestCase
         $this->travelTo(now()->parse('2026-12-04 15:00:00 Asia/Ho_Chi_Minh'));
         $this->actingAs($this->user('admin'));
         $schedule->update(['status' => 'cancelled']);
-        $this->patchJson($path, $this->correction())->assertUnprocessable();
+        $this->patchJson($path, $this->correction($schedule))->assertUnprocessable();
         $schedule->update(['status' => 'scheduled']);
-        $this->patchJson($path, $this->correction())->assertOk()->assertJsonPath('data.status', 'completed');
+        $this->patchJson($path, $this->correction($schedule))->assertOk()->assertJsonPath('data.status', 'completed');
         $this->assertNull(AuditLog::sole()->old_values['record']);
     }
 
@@ -199,7 +200,7 @@ class AttendanceTest extends TestCase
 
         $this->actingAs($manager)->patchJson(
             "/api/attendances/schedules/{$schedule->id}/correction",
-            $this->correction(),
+            $this->correction($schedule),
         )->assertForbidden();
         $this->assertDatabaseCount('attendances', 0);
         $this->assertDatabaseCount('audit_logs', 0);
@@ -225,11 +226,12 @@ class AttendanceTest extends TestCase
         return $user;
     }
 
-    private function correction(int $revision = 0): array
+    private function correction(WorkSchedule $schedule, int $revision = 0): array
     {
         return [
             'check_in_at' => '2026-12-03T22:05:00+07:00',
             'check_out_at' => '2026-12-04T05:55:00+07:00',
+            'schedule_version' => app(AttendanceClock::class)->scheduleVersion($schedule->fresh()),
             'revision' => $revision,
             'reason' => 'Xác minh với quản lý ca',
         ];

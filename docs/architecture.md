@@ -174,3 +174,9 @@ ATTENDANCE_MYSQL_RACE=1 DB_CONNECTION=mysql DB_DATABASE=qlda_phase4b_test \
 ```
 
 Kiểm thử dùng `pcntl` để mở kết nối độc lập, dùng migration gia tăng và giữ hai yêu cầu cạnh tranh trên cùng một lịch cho từng thao tác vào và ra.
+
+Phase 4B.1 thêm kiểm thử migration trên MySQL cho dữ liệu đã có. Dùng schema **rỗng** riêng `qlda_phase4b_test_migration` và chạy `ATTENDANCE_MYSQL_MIGRATION=1 DB_CONNECTION=mysql DB_DATABASE=qlda_phase4b_test_migration ./vendor/bin/phpunit tests/Integration/AttendanceMigrationTest.php` từ `backend`. Bộ race ở trên kiểm tra cả chấm công đồng thời ở hai lịch, thay đổi lịch, chuyển cửa hàng, vô hiệu ca và hiệu chỉnh.
+
+Smoke test Chromium dùng SQLite tạm, cookie đăng nhập thật và đồng hồ thử nghiệm. Từ `backend`, đặt `ATTENDANCE_BROWSER_FIXTURE_DIR` thành thư mục riêng trong `/tmp`, đặt `DB_CONNECTION=sqlite`, `DB_DATABASE=$ATTENDANCE_BROWSER_FIXTURE_DIR/browser.sqlite`, xóa giá trị `DB_URL` trong môi trường lệnh, tạo tệp SQLite rỗng rồi chạy `php artisan migrate --seed --force`. Chạy `php tests/Fixtures/AttendanceBrowser/seed.php` và lưu JSON vào `browser-ids.json` trong thư mục thử nghiệm. Khởi tạo `browser-time` bằng `2026-12-03T22:00:00+07:00`.
+
+Chạy PHP local với tệp router thử nghiệm `tests/Fixtures/AttendanceBrowser/router.php`, cấu hình `FRONTEND_URL` và `SANCTUM_STATEFUL_DOMAINS` theo cổng Next.js local. Chạy Next.js production đã build với `NEXT_PUBLIC_API_URL` trỏ tới PHP local. Từ thư mục repo, đặt `ATTENDANCE_BROWSER_FRONTEND` và `ATTENDANCE_BROWSER_API` thành hai origin localhost rồi chạy `node frontend/tests/attendance-integrity-smoke.mjs`. Dùng Playwright có Chromium, đặt `PLAYWRIGHT_MODULE` nếu Playwright được cài ở thư mục công cụ riêng. Tạo fixture SQLite mới cho mỗi lượt chạy vì smoke test ghi dữ liệu.

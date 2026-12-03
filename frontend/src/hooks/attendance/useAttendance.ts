@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { api } from '@/lib/api';
 
-export type AttendanceStatus = 'not_checked_in' | 'checked_in' | 'completed' | 'missing_checkout' | 'absent';
+export type AttendanceStatus = 'not_checked_in' | 'checked_in' | 'completed' | 'missing_checkout' | 'absent' | 'requires_reconciliation';
 
 export interface Attendance {
   id: number | null;
@@ -19,6 +20,7 @@ export interface Attendance {
   late_minutes: number | null;
   early_leave_minutes: number | null;
   status: AttendanceStatus;
+  schedule_version: string;
   revision: number;
 }
 
@@ -41,6 +43,7 @@ export interface AttendanceFilters {
 }
 
 interface Correction {
+  schedule_version: string;
   revision: number;
   reason: string;
   check_in_at: string;
@@ -102,6 +105,11 @@ export function useAttendanceActions() {
     mutationFn: ({ id, data }: { id: number; data: Correction }) =>
       api.patch(root + '/schedules/' + id + '/correction', data),
     onSuccess: refresh,
+    onError: (error) => {
+      if (isAxiosError(error) && error.response?.status === 409) {
+        return client.invalidateQueries({ queryKey: ['attendance', 'list'] });
+      }
+    },
   });
 
   return { punch, correct };

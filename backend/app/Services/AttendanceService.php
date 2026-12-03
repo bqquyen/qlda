@@ -61,7 +61,11 @@ class AttendanceService
                 $this->invalid($checkout ? 'Không thể chấm công ra cho ca này.' : 'Không thể chấm công vào cho ca này.');
             }
 
-            return $this->save($schedule, $checkout ? $schedule->attendance->check_in_at : $now, $checkout ? $now : null);
+            $in = $checkout ? $schedule->attendance->check_in_at : $now;
+            $out = $checkout ? $now : null;
+            $this->assertNoOverlap($schedule, $in, $out, $now);
+
+            return $this->save($schedule, $in, $out);
         }, 3);
     }
 
@@ -72,11 +76,13 @@ class AttendanceService
             $schedule->setRelation('shift', Shift::withTrashed()->lockForUpdate()->findOrFail($schedule->shift_id));
             $schedule->setRelation('store', Store::withTrashed()->lockForUpdate()->find($schedule->store_id));
             $now = $this->clock->now();
+            abort_unless(($schedule->attendance?->revision ?? 0) === (int) $data['revision']
+                && hash_equals($this->clock->scheduleVersion($schedule), $data['schedule_version']), 409,
+                'Dữ liệu chấm công đã thay đổi. Vui lòng tải lại.');
+
             if (! $this->canCorrect($schedule, $now)) {
                 $this->invalid('Không thể điều chỉnh chấm công cho ca này.');
             }
-            abort_unless(($schedule->attendance?->revision ?? 0) === (int) $data['revision'], 409,
-                'Dữ liệu chấm công đã thay đổi. Vui lòng tải lại.');
 
             [$start, $end] = $this->clock->interval($schedule);
             $margin = max(0, config('attendance.correction_margin_minutes'));
@@ -89,6 +95,7 @@ class AttendanceService
                 throw ValidationException::withMessages(['check_out_at' => 'Giờ ra phải từ giờ vào trở đi, nằm trong khoảng điều chỉnh và không ở tương lai.']);
             }
 
+            $this->assertNoOverlap($schedule, $in, $out, $now);
             $before = $this->auditValues($schedule);
             $this->save($schedule, $in, $out);
             AuditLog::create([
@@ -126,6 +133,52 @@ class AttendanceService
         $schedule->setRelation('attendance', $schedule->attendance()->lockForUpdate()->first());
 
         return [$schedule, $actor];
+    }
+
+    private function assertNoOverlap(WorkSchedule $schedule, CarbonImmutable $in, ?CarbonImmutable $out, CarbonImmutable $now): void
+    {
+        [, $end] = $this->clock->interval($schedule);
+        $actionable = $out === null && $now->lte($this->clock->closesAt($end));
+        // The employee lock serializes writes across schedules and stores. A
+        // locking read sees rows committed by a request that held it before us.
+        $others = Attendance::where('employee_id', $schedule->employee_id)
+            ->whereNotNull('check_in_at')
+            ->where(fn ($query) => $query->whereNull('work_schedule_id')->orWhere('work_schedule_id', '!=', $schedule->id))
+            ->where(fn ($query) => $query->whereNull('check_out_at')->orWhere('check_out_at', '>', $in->toDateTimeString()))
+            ->lockForUpdate()->get();
+        $others->load('workSchedule.shift');
+
+        foreach ($others as $other) {
+            if ($this->clock->invalidChronology($other)) {
+                continue;
+            }
+            $otherIn = $other->check_in_at;
+            $otherOut = $other->check_out_at;
+            if ($otherOut === null) {
+                $otherEnd = $other->scheduled_end_at;
+                if (! $otherEnd && $other->workSchedule && $other->matchesSchedule($other->workSchedule)) {
+                    [, $otherEnd] = $other->workSchedule->shift->intervalOn(
+                        $other->workSchedule->work_date->toDateString(), config('attendance.timezone'),
+                    );
+                    $otherEnd = $otherEnd->toImmutable()->utc();
+                }
+                if (! $otherEnd || $now->gt($this->clock->closesAt($otherEnd))) {
+                    continue;
+                }
+                if ($actionable) {
+                    $this->invalid('Nhân viên còn ca đang mở. Hãy chấm công ra trước khi mở ca khác.');
+                }
+                $otherOut = $now;
+            }
+
+            $effectiveOut = $out ?? ($actionable ? $now : $in);
+            $overlap = $in->lt($effectiveOut)
+                ? $otherIn->lt($otherOut) && $in->lt($otherOut) && $otherIn->lt($effectiveOut)
+                : $out === null && $otherIn->lte($in) && $in->lt($otherOut);
+            if ($overlap) {
+                $this->invalid('Giờ chấm công trùng với giờ thực tế của ca khác.');
+            }
+        }
     }
 
     private function save(WorkSchedule $schedule, CarbonImmutable $in, ?CarbonImmutable $out): WorkSchedule

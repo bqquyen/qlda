@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 
 class AttendanceClock
 {
-    public const STATES = ['not_checked_in', 'checked_in', 'completed', 'missing_checkout', 'absent'];
+    public const STATES = ['not_checked_in', 'checked_in', 'completed', 'missing_checkout', 'absent', 'requires_reconciliation'];
 
     public function now(): CarbonImmutable
     {
@@ -46,6 +46,24 @@ class AttendanceClock
         return $end->addMinutes(max(0, config('attendance.check_out_grace_minutes')));
     }
 
+    public function scheduleVersion(WorkSchedule $schedule): string
+    {
+        [$start, $end] = $this->interval($schedule);
+        $breakMinutes = $this->record($schedule)?->scheduled_break_minutes ?? $schedule->shift->break_minutes ?? 0;
+
+        return hash('sha256', implode('|', [
+            $schedule->id, $schedule->attendance_version ?? 0, $schedule->employee_id, $schedule->store_id,
+            $schedule->shift_id, $schedule->work_date->toDateString(), $schedule->status,
+            $start->timestamp, $end->timestamp, $breakMinutes,
+        ]));
+    }
+
+    public function invalidChronology(?Attendance $record): bool
+    {
+        return $record?->check_out_at !== null
+            && ($record->check_in_at === null || $record->check_out_at->lt($record->check_in_at));
+    }
+
     public function state(WorkSchedule $schedule, CarbonImmutable $now): string
     {
         $record = $this->record($schedule);
@@ -53,7 +71,8 @@ class AttendanceClock
 
         return match (true) {
             $schedule->status === 'cancelled' => 'cancelled',
-            $record?->check_in_at !== null && $record->check_out_at !== null => 'completed',
+            $this->invalidChronology($record) => 'requires_reconciliation',
+            $record?->check_out_at !== null => 'completed',
             $record?->check_in_at !== null => $now->gt($this->closesAt($end)) ? 'missing_checkout' : 'checked_in',
             default => $now->gte($end) ? 'absent' : 'not_checked_in',
         };
@@ -81,7 +100,16 @@ class AttendanceClock
         };
 
         if ($status === 'completed') {
-            $query->whereNotNull('attendances.check_in_at')->whereNotNull('attendances.check_out_at');
+            $query->whereNotNull('attendances.check_in_at')
+                ->whereColumn('attendances.check_out_at', '>=', 'attendances.check_in_at');
+
+            return;
+        }
+
+        if ($status === 'requires_reconciliation') {
+            $query->whereNotNull('attendances.check_out_at')->where(fn (Builder $builder) => $builder
+                ->whereNull('attendances.check_in_at')
+                ->orWhereColumn('attendances.check_out_at', '<', 'attendances.check_in_at'));
 
             return;
         }
@@ -95,7 +123,7 @@ class AttendanceClock
             return;
         }
 
-        $query->whereNull('attendances.check_in_at')->where(fn (Builder $builder) => $endBefore(
+        $query->whereNull('attendances.check_in_at')->whereNull('attendances.check_out_at')->where(fn (Builder $builder) => $endBefore(
             $builder, $now, $localNow, $status === 'absent' ? '<=' : '>',
         ));
     }
