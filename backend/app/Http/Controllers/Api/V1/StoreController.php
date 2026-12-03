@@ -142,30 +142,17 @@ class StoreController extends Controller
 
     public function destroy(Store $store)
     {
-        $employeeCount = $store->employees()->count();
+        return DB::transaction(function () use ($store) {
+            $store = Store::lockForUpdate()->findOrFail($store->id);
+            if ($store->employees()->exists() || \App\Models\Shift::where('store_id', $store->id)->exists()) {
+                return response()->json([
+                    'message' => 'Không thể xóa khi còn nhân viên hoặc ca làm liên kết.',
+                ], 400);
+            }
 
-        if ($employeeCount > 0) {
-            return response()->json([
-                'message' => 'Không thể xóa cửa hàng đã có nhân viên. Vui lòng chuyển tất cả nhân viên sang cửa hàng khác trước.',
-            ], 400);
-        }
-
-        DB::beginTransaction();
-        try {
             $store->delete();
-            DB::commit();
 
-            return response()->json([
-                'message' => 'Xóa cửa hàng thành công.',
-            ]);
-        } catch (\Exception $e) {
-            DB::rollBack();
-            Log::error('Delete store failed: ' . $e->getMessage());
-
-            return response()->json([
-                'message' => 'Xóa cửa hàng thất bại.',
-                'error' => config('app.debug') ? $e->getMessage() : null,
-            ], 500);
-        }
+            return response()->json(['message' => 'Xóa thành công.']);
+        }, 3);
     }
 }

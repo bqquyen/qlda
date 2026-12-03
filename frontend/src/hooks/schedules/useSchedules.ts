@@ -18,18 +18,6 @@ export interface WorkSchedule {
   updated_at: string;
 }
 
-interface WorkScheduleListResponse {
-  data: WorkSchedule[];
-  meta: {
-    current_page: number;
-    last_page: number;
-    per_page: number;
-    total: number;
-    from: number | null;
-    to: number | null;
-  };
-}
-
 interface UseSchedulesParams {
   start_date?: string;
   end_date?: string;
@@ -45,11 +33,11 @@ interface UseSchedulesParams {
 }
 
 export function useSchedules(params: UseSchedulesParams = {}, personal = false, enabled = true) {
-  return useQuery<WorkScheduleListResponse, Error>({
+  return useQuery<{ data: WorkSchedule[] }, Error>({
     queryKey: ['schedules', personal, params],
     enabled,
     queryFn: async () => {
-      const response = await api.get(personal ? '/api/work-schedules/personal' : '/api/work-schedules', { params });
+      const response = await api.get(personal ? '/api/work-schedules/personal' : '/api/work-schedules', { params: { ...params, calendar: 1 } });
       return response.data;
     },
   });

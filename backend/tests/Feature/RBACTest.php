@@ -22,6 +22,7 @@ class RBACTest extends TestCase
         $this->assertFalse($user->isManager());
         $this->assertFalse($user->isEmployee());
         $this->assertTrue($user->hasRole('admin'));
+        $this->actingAs($user)->getJson('/api/employees')->assertOk();
     }
 
     public function test_manager_has_manager_role(): void
@@ -65,6 +66,8 @@ class RBACTest extends TestCase
         // Manager only owns store1, not store2
         $this->assertTrue($managerEmployee->store_id === $store1->id);
         $this->assertFalse($managerEmployee->store_id === $store2->id);
+        $this->actingAs($manager)->getJson("/api/stores/{$store1->id}")->assertOk();
+        $this->getJson("/api/stores/{$store2->id}")->assertForbidden();
     }
 
     public function test_employee_cannot_access_other_employee_data(): void
@@ -74,6 +77,10 @@ class RBACTest extends TestCase
         $employee2 = User::factory()->create(['role_id' => $employeeRole->id]);
 
         $this->assertNotEquals($employee1->id, $employee2->id);
+        $own = Employee::factory()->for($employee1)->create();
+        $other = Employee::factory()->for($employee2)->create();
+        $this->actingAs($employee1)->getJson("/api/employees/{$own->id}")->assertOk();
+        $this->getJson("/api/employees/{$other->id}")->assertForbidden();
     }
 
     public function test_unauthenticated_access_denied(): void
@@ -89,5 +96,8 @@ class RBACTest extends TestCase
 
         $this->assertFalse($user->isAdmin());
         $this->assertTrue($user->isEmployee());
+        Employee::factory()->for($user)->create();
+        $this->actingAs($user)->getJson('/api/profile')->assertOk();
+        $this->postJson('/api/stores', [])->assertForbidden();
     }
 }

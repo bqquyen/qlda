@@ -138,30 +138,17 @@ class PositionController extends Controller
 
     public function destroy(Position $position)
     {
-        $employeeCount = $position->employees()->count();
+        return DB::transaction(function () use ($position) {
+            $position = Position::lockForUpdate()->findOrFail($position->id);
+            if ($position->employees()->exists() || \App\Models\Shift::where('position_id', $position->id)->exists()) {
+                return response()->json([
+                    'message' => 'Không thể xóa khi còn nhân viên hoặc ca làm liên kết.',
+                ], 400);
+            }
 
-        if ($employeeCount > 0) {
-            return response()->json([
-                'message' => 'Không thể xóa chức vụ đã có nhân viên. Vui lòng chuyển tất cả nhân viên sang chức vụ khác trước.',
-            ], 400);
-        }
-
-        DB::beginTransaction();
-        try {
             $position->delete();
-            DB::commit();
 
-            return response()->json([
-                'message' => 'Xóa chức vụ thành công.',
-            ]);
-        } catch (\Exception $e) {
-            DB::rollBack();
-            Log::error('Delete position failed: ' . $e->getMessage());
-
-            return response()->json([
-                'message' => 'Xóa chức vụ thất bại.',
-                'error' => config('app.debug') ? $e->getMessage() : null,
-            ], 500);
-        }
+            return response()->json(['message' => 'Xóa thành công.']);
+        }, 3);
     }
 }

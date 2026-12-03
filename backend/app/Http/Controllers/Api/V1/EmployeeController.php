@@ -8,6 +8,7 @@ use App\Http\Resources\EmployeeResource;
 use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
+use App\Support\AssignmentReferences;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -79,6 +80,8 @@ class EmployeeController extends BaseController
         }
 
         $employee = DB::transaction(function () use ($data) {
+            AssignmentReferences::lockStore($data['store_id']);
+            AssignmentReferences::lockPosition($data['position_id']);
             $user = User::create(Arr::only($data, ['name', 'email', 'password', 'role_id']));
 
             return $user->employee()->create(Arr::except($data, ['name', 'email', 'password', 'role_id']));
@@ -108,7 +111,17 @@ class EmployeeController extends BaseController
             if ($employee->isDirty('store_id') && $employee->workSchedules()->where('status', 'scheduled')->exists()) {
                 throw ValidationException::withMessages(['store_id' => 'Hãy hủy lịch làm việc trước khi chuyển cửa hàng.']);
             }
-            $employee->user?->update(Arr::only($data, ['name', 'email']));
+            if ($employee->isDirty('store_id')) {
+                AssignmentReferences::lockStore($employee->store_id);
+            }
+            if ($employee->isDirty('position_id')) {
+                AssignmentReferences::lockPosition($employee->position_id);
+            }
+            $user = User::lockForUpdate()->find($employee->user_id);
+            $user?->update(Arr::only($data, ['name', 'email']));
+            if ($employee->isDirty('is_active') && ! $employee->is_active) {
+                $user?->revokeBrowserSessions();
+            }
             $employee->save();
         }, 3);
 
@@ -125,7 +138,9 @@ class EmployeeController extends BaseController
             }
             abort_if($employee->user_id === request()->user()->id, 422);
             $employee->delete();
-            $employee->user?->delete();
+            $user = User::lockForUpdate()->find($employee->user_id);
+            $user?->revokeBrowserSessions();
+            $user?->delete();
         }, 3);
 
         return $this->successResponse(null);

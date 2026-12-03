@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Requests\Api\V1\ShiftStoreRequest;
 use App\Http\Requests\Api\V1\ShiftUpdateRequest;
 use App\Models\Shift;
+use App\Support\AssignmentReferences;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\DB;
@@ -82,12 +83,16 @@ class ShiftController extends BaseController
             }
         }
 
-        $shift = new Shift($validated);
-        $shift->break_minutes ??= 0;
-        $this->validateDuration($shift);
-        $shift->save();
+        return DB::transaction(function () use ($validated) {
+            AssignmentReferences::lockStore($validated['store_id']);
+            AssignmentReferences::lockPosition($validated['position_id'] ?? null);
+            $shift = new Shift($validated);
+            $shift->break_minutes ??= 0;
+            $this->validateDuration($shift);
+            $shift->save();
 
-        return $this->successResponse($shift->refresh()->load(['store', 'position']), 201, 'Ca lam da duoc tao thanh cong');
+            return $this->successResponse($shift->refresh()->load(['store', 'position']), 201, 'Ca lam da duoc tao thanh cong');
+        }, 3);
     }
 
     /**
@@ -116,6 +121,12 @@ class ShiftController extends BaseController
             if ($shift->isDirty(['store_id', 'start_time', 'end_time']) && $shift->workSchedules()->exists()) {
                 throw ValidationException::withMessages(['start_time' => 'Không thể đổi giờ hoặc cửa hàng của ca đã được phân công.']);
             }
+            if ($shift->isDirty('store_id')) {
+                AssignmentReferences::lockStore($shift->store_id);
+            }
+            if ($shift->isDirty('position_id')) {
+                AssignmentReferences::lockPosition($shift->position_id);
+            }
             $shift->save();
 
             return $this->successResponse($shift->load(['store', 'position']), message: 'Ca lam da duoc cap nhat thanh cong');
@@ -129,9 +140,15 @@ class ShiftController extends BaseController
     {
         Gate::authorize('update', $shift);
 
-        $shift->update(['is_active' => true]);
+        return DB::transaction(function () use ($shift) {
+            $shift = Shift::lockForUpdate()->findOrFail($shift->id);
+            Gate::authorize('update', $shift);
+            AssignmentReferences::lockStore($shift->store_id);
+            AssignmentReferences::lockPosition($shift->position_id);
+            $shift->update(['is_active' => true]);
 
-        return $this->successResponse($shift->load(['store', 'position']), message: 'Ca lam da duoc kich hoat');
+            return $this->successResponse($shift->load(['store', 'position']), message: 'Ca lam da duoc kich hoat');
+        }, 3);
     }
 
     /**

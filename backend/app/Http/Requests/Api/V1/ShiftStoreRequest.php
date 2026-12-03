@@ -19,8 +19,8 @@ class ShiftStoreRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'store_id' => ['required', 'exists:stores,id'],
-            'position_id' => ['nullable', 'exists:positions,id'],
+            'store_id' => ['required', Rule::exists('stores', 'id')->whereNull('deleted_at')->where('is_active', true)],
+            'position_id' => ['nullable', Rule::exists('positions', 'id')->whereNull('deleted_at')->where('is_active', true)],
             'name' => ['required', 'string', 'max:100'],
             'code' => [
                 'required',

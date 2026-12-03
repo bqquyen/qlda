@@ -11,7 +11,6 @@ import '@fullcalendar/react/themes/classic/theme.css';
 import '@fullcalendar/react/themes/classic/palette.css';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Pagination } from '@/components/ui/pagination';
 import { useEmployees } from '@/hooks/employees/useEmployees';
 import { useProfile } from '@/hooks/profile/useProfile';
 import { useScheduleMutations, useSchedules, type WorkSchedule } from '@/hooks/schedules/useSchedules';
@@ -35,11 +34,10 @@ export default function SchedulesPage() {
   const [range, setRange] = useState<{ start_date: string; end_date: string }>();
   const [store, setStore] = useState<number>();
   const [employee, setEmployee] = useState<number>();
-  const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<WorkSchedule | null>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const schedules = useSchedules({ ...range, employee_id: employee, store_id: store, page, per_page: 100 }, personal, !!role && !!range);
+  const schedules = useSchedules({ ...range, employee_id: employee, store_id: store }, personal, !!role && !!range);
   const mutations = useScheduleMutations();
 
   if (profile.isError) return <p role="alert">{apiError(profile.error)}</p>;
@@ -88,8 +86,8 @@ export default function SchedulesPage() {
     <div className="space-y-4">
       <h1 className="text-2xl font-bold">{personal ? 'Lịch làm việc của tôi' : 'Lịch làm việc'}</h1>
       {!personal && <ScheduleFilters store={store} employee={employee}
-        onStore={(id) => { setStore(id); setEmployee(undefined); setPage(1); }}
-        onEmployee={(id) => { setEmployee(id); setPage(1); }} />}
+        onStore={(id) => { setStore(id); setEmployee(undefined); }}
+        onEmployee={(id) => { setEmployee(id); }} />}
       {!personal && editing === undefined && <Button onClick={() => { setError(''); setEditing(null); }}>Phân công ca</Button>}
       {editing !== undefined && <ScheduleForm key={editing?.id ?? 'new'} schedule={editing} store={store}
         busy={busy} save={save} close={() => { setEditing(undefined); setError(''); }}
@@ -104,8 +102,7 @@ export default function SchedulesPage() {
         headerToolbar={{ start: 'prev,next today', center: 'title', end: 'dayGridMonth,timeGridWeek,timeGridDay' }}
         locale={viLocale}
         datesSet={({ startStr, endStr }) => {
-          setRange({ start_date: moveDay(startStr.slice(0, 10), -1), end_date: moveDay(endStr.slice(0, 10), -1) });
-          setPage(1);
+          setRange({ start_date: startStr.slice(0, 10), end_date: moveDay(endStr.slice(0, 10), -1) });
         }}
         events={events}
         eventClick={({ event }) => {
@@ -116,8 +113,7 @@ export default function SchedulesPage() {
           }
         }}
       />
-      {schedules.data && schedules.data.meta.last_page > 1 && <Pagination currentPage={page}
-        lastPage={schedules.data.meta.last_page} onPageChange={setPage} />}
+
     </div>
   );
 }

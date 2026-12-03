@@ -2,7 +2,8 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Http\Resources\EmployeeResource;
+use App\Http\Resources\ScheduleEmployeeResource;
+use App\Support\AssignmentReferences;
 use App\Models\Employee;
 use App\Models\Shift;
 use App\Models\WorkSchedule;
@@ -16,6 +17,8 @@ use Illuminate\Validation\ValidationException;
 
 class WorkScheduleController extends BaseController
 {
+    private const CALENDAR_EVENT_LIMIT = 5000;
+
     public function index(Request $request)
     {
         Gate::authorize('viewAny', WorkSchedule::class);
@@ -38,8 +41,9 @@ class WorkScheduleController extends BaseController
     private function listing(Request $request, Builder $query)
     {
         $filters = $request->validate([
-            'start_date' => ['sometimes', 'date_format:Y-m-d'],
-            'end_date' => ['sometimes', 'date_format:Y-m-d', 'after_or_equal:start_date'],
+            'calendar' => ['sometimes', 'boolean'],
+            'start_date' => [Rule::requiredIf(fn () => $request->boolean('calendar')), 'date_format:Y-m-d'],
+            'end_date' => [Rule::requiredIf(fn () => $request->boolean('calendar')), 'date_format:Y-m-d', 'after_or_equal:start_date'],
             'work_date' => ['sometimes', 'date_format:Y-m-d'],
             'employee_id' => ['sometimes', 'integer'],
             'store_id' => ['sometimes', 'integer'],
@@ -56,19 +60,46 @@ class WorkScheduleController extends BaseController
             }
         }
 
-        if (isset($filters['start_date'])) {
+        $calendar = $request->boolean('calendar');
+        if ($calendar) {
+            $start = Carbon::parse($filters['start_date']);
+            $end = Carbon::parse($filters['end_date']);
+            if ($start->diffInDays($end) >= 42) {
+                throw ValidationException::withMessages(['end_date' => 'Chỉ có thể xem tối đa 42 ngày trên lịch.']);
+            }
+
+            $query->where(function (Builder $dates) use ($start, $end) {
+                $dates->whereBetween('work_date', [$start->toDateString(), $end->toDateString()])
+                    ->orWhere(function (Builder $overnight) use ($start) {
+                        $overnight->where('work_date', $start->copy()->subDay()->toDateString())
+                            ->whereHas('shift', fn (Builder $shift) => $shift->whereColumn('end_time', '<', 'start_time')
+                                ->where('end_time', '>', '00:00:00'));
+                    });
+            });
+        } elseif (isset($filters['start_date'])) {
             $query->where('work_date', '>=', $filters['start_date']);
         }
-        if (isset($filters['end_date'])) {
+        if (! $calendar && isset($filters['end_date'])) {
             $query->where('work_date', '<=', $filters['end_date']);
         }
         if ($request->boolean('only_active')) {
             $query->whereHas('employee', fn (Builder $employees) => $employees->where('is_active', true));
         }
 
-        return $this->paginatedResponse($query->with(['employee.user', 'shift', 'store'])
+        $query->with(['employee.user', 'shift', 'store'])
             ->orderBy($filters['sort'] ?? 'work_date', $filters['direction'] ?? 'asc')
-            ->orderBy('id')->paginate($filters['per_page'] ?? 20)->withQueryString(), $this->scheduleData(...));
+            ->orderBy('id');
+
+        if ($calendar) {
+            $events = $query->limit(self::CALENDAR_EVENT_LIMIT + 1)->get();
+            if ($events->count() > self::CALENDAR_EVENT_LIMIT) {
+                throw ValidationException::withMessages(['calendar' => 'Quá nhiều ca làm. Hãy thu hẹp khoảng thời gian hoặc chọn bộ lọc.']);
+            }
+
+            return $this->successResponse($events->map($this->scheduleData(...)));
+        }
+
+        return $this->paginatedResponse($query->paginate($filters['per_page'] ?? 20)->withQueryString(), $this->scheduleData(...));
     }
 
     public function show(WorkSchedule $schedule)
@@ -111,18 +142,8 @@ class WorkScheduleController extends BaseController
             $schedule = WorkSchedule::lockForUpdate()->findOrFail($schedule->id);
             Gate::authorize('delete', $schedule);
 
-            if (in_array($schedule->status, ['completed', 'attended'], true)) {
-                $schedule->delete();
-
-                return $this->successResponse(null, message: 'Lịch làm việc đã được xóa');
-            }
-
-            $schedule->update([
-                'status' => 'cancelled',
-                'check_in_time' => null,
-                'check_out_time' => null,
-                'notes' => 'Đã hủy',
-            ]);
+            $this->assertEditable($schedule);
+            $schedule->update(['status' => 'cancelled']);
 
             return $this->successResponse($schedule, message: 'Lịch làm việc đã được hủy');
         }, 3);
@@ -162,11 +183,21 @@ class WorkScheduleController extends BaseController
     private function assignmentRules(string $presence = 'required'): array
     {
         return [
-            'employee_id' => [$presence, 'integer', 'exists:employees,id'],
-            'shift_id' => [$presence, 'integer', 'exists:shifts,id'],
+            'employee_id' => [$presence, 'integer', Rule::exists('employees', 'id')->whereNull('deleted_at')],
+            'shift_id' => [$presence, 'integer', Rule::exists('shifts', 'id')->whereNull('deleted_at')],
             'work_date' => [$presence, 'date_format:Y-m-d'],
-            'status' => ['sometimes', Rule::in(['scheduled', 'cancelled', 'completed', 'attended'])],
+            'status' => ['sometimes', Rule::in(['scheduled', 'cancelled'])],
         ];
+    }
+
+    private function assertEditable(WorkSchedule $schedule): void
+    {
+        if (! in_array($schedule->status, ['scheduled', 'cancelled'], true)
+            || $schedule->check_in_time !== null || $schedule->check_out_time !== null
+            || $schedule->attendance()->exists()
+            || DB::table('shift_exchange_requests')->where('work_schedule_id', $schedule->id)->exists()) {
+            throw ValidationException::withMessages(['status' => 'Không thể thay đổi lịch đã có dữ liệu chấm công hoặc đổi ca.']);
+        }
     }
 
     private function assign(Request $request, array $data, ?WorkSchedule $schedule = null): WorkSchedule
@@ -190,6 +221,13 @@ class WorkScheduleController extends BaseController
         if ($employee->store_id !== $shift->store_id) {
             throw ValidationException::withMessages(['employee_id' => 'Nhân viên không thuộc cửa hàng của ca làm này']);
         }
+
+        if ($schedule) {
+            $this->assertEditable($schedule);
+        }
+
+        AssignmentReferences::lockStore($shift->store_id);
+        AssignmentReferences::lockPosition($shift->position_id);
 
         $date = Carbon::parse($data['work_date'] ?? $schedule?->work_date)->startOfDay();
         $day = $date->toDateString();
@@ -228,7 +266,7 @@ class WorkScheduleController extends BaseController
         return [
             ...$schedule->attributesToArray(),
             'work_date' => $schedule->work_date->toDateString(),
-            'employee' => $schedule->employee ? new EmployeeResource($schedule->employee) : null,
+            'employee' => $schedule->employee ? new ScheduleEmployeeResource($schedule->employee) : null,
             'shift' => $schedule->shift,
             'store' => $schedule->store,
         ];
