@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\AttendanceController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use Illuminate\Support\Facades\RateLimiter;
@@ -38,7 +39,15 @@ Route::middleware(['auth:sanctum', EnsureAccountEligible::class])->group(functio
     Route::post('work-schedules/bulk', [\App\Http\Controllers\Api\V1\WorkScheduleController::class, 'bulkStore']);
     Route::apiResource('work-schedules', \App\Http\Controllers\Api\V1\WorkScheduleController::class)
         ->parameters(['work-schedules' => 'schedule']);
-    Route::apiResource('attendances', \App\Http\Controllers\Api\V1\AttendanceController::class);
+    Route::prefix('attendances')->controller(AttendanceController::class)->group(function () {
+        Route::get('/', 'index');
+        Route::get('/stores', 'stores');
+        Route::get('/current', 'current');
+        Route::get('/schedules/{schedule}', 'show');
+        Route::post('/schedules/{schedule}/check-in', 'checkIn');
+        Route::post('/schedules/{schedule}/check-out', 'checkOut');
+        Route::patch('/schedules/{schedule}/correction', 'correct');
+    });
     Route::apiResource('leave-requests', \App\Http\Controllers\Api\V1\LeaveRequestController::class);
     Route::apiResource('shift-exchange-requests', \App\Http\Controllers\Api\V1\ShiftExchangeRequestController::class);
     Route::apiResource('payroll-periods', \App\Http\Controllers\Api\V1\PayrollPeriodController::class);

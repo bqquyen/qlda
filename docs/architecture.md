@@ -161,3 +161,16 @@ backend/
 - Escape output (chống XSS).
 - Audit log cho các thao tác quản trị quan trọng.
 - Không ghi dữ liệu nhạy cảm vào log.
+
+### API chấm công Phase 4B
+
+`/api/attendances` dùng phiên Sanctum, middleware kiểm tra tài khoản và cùng cơ chế CSRF với các API ghi khác. Người quản lý xem từng ca và hiệu chỉnh theo cửa hàng lịch sử. Nhân viên dùng điều khiển chấm công cá nhân và có thể tải lịch sử của mình. Xem [đặc tả API](attendance.openapi.yaml) và [quy tắc chấm công](REQUIREMENTS.md#5-phase-4b--quy-tắc-chấm-công).
+
+Kiểm thử chạy thường lệ dùng `php artisan test`. Để chạy kiểm thử khóa hàng, tạo schema MySQL 8 dùng riêng có tên `qlda_phase4b_test` hoặc hậu tố dạng `qlda_phase4b_test_...`, cấp kết nối bằng biến môi trường, rồi chạy từ `backend`:
+
+```sh
+ATTENDANCE_MYSQL_RACE=1 DB_CONNECTION=mysql DB_DATABASE=qlda_phase4b_test \
+  ./vendor/bin/phpunit tests/Integration/AttendanceMySqlRaceTest.php
+```
+
+Kiểm thử dùng `pcntl` để mở kết nối độc lập, dùng migration gia tăng và giữ hai yêu cầu cạnh tranh trên cùng một lịch cho từng thao tác vào và ra.

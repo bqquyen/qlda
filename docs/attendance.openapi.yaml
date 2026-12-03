@@ -1,0 +1,221 @@
+openapi: 3.1.0
+info:
+  title: A Choén HRM Attendance API
+  version: '4B'
+  description: API chấm công dùng phiên đăng nhập Sanctum. Gửi X-XSRF-TOKEN khi ghi dữ liệu.
+servers:
+  - url: /api
+security:
+  - sessionCookie: []
+tags:
+  - name: Attendance
+paths:
+  /attendances:
+    get:
+      tags: [Attendance]
+      summary: Lịch sử và các ca chưa chấm công
+      description: ADMIN xem toàn bộ, MANAGER xem cửa hàng ghi trên lịch, EMPLOYEE xem lịch của mình. Mặc định 30 ngày tính theo múi giờ Việt Nam.
+      parameters:
+        - {name: start_date, in: query, schema: {type: string, format: date}}
+        - {name: end_date, in: query, schema: {type: string, format: date}}
+        - {name: store_id, in: query, schema: {type: integer, minimum: 1}}
+        - {name: search, in: query, schema: {type: string, maxLength: 100}, description: Họ tên hoặc mã nhân viên}
+        - name: status
+          in: query
+          schema: {$ref: '#/components/schemas/AttendanceStatus'}
+        - {name: sort, in: query, schema: {type: string, enum: [work_date, employee_code], default: work_date}}
+        - {name: direction, in: query, schema: {type: string, enum: [asc, desc], default: desc}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: per_page, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 15}}
+      responses:
+        '200':
+          description: Danh sách phân trang. Cung cấp đồng thời ngày bắt đầu và kết thúc khi lọc ngày.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/Attendance'}
+                      meta:
+                        type: object
+                        required: [current_page, per_page, total, last_page]
+                        properties:
+                          current_page: {type: integer}
+                          per_page: {type: integer}
+                          total: {type: integer}
+                          last_page: {type: integer}
+        '422': {$ref: '#/components/responses/Invalid'}
+  /attendances/stores:
+    get:
+      tags: [Attendance]
+      summary: Cửa hàng dùng cho bộ lọc quản lý, gồm cửa hàng đã lưu trữ trong phạm vi được phép
+      responses:
+        '200':
+          description: Danh sách cặp id và name trong data.
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /attendances/current:
+    get:
+      tags: [Attendance]
+      summary: Ca hiện tại hoặc sắp tới và thao tác cho phép đối với EMPLOYEE
+      responses:
+        '200':
+          description: Trạng thái tính theo thời gian máy chủ.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          server_time: {type: string, format: date-time}
+                          attendance:
+                            oneOf:
+                              - $ref: '#/components/schemas/Attendance'
+                              - type: 'null'
+                          can_check_in: {type: boolean}
+                          can_check_out: {type: boolean}
+                          check_in_opens_at: {type: [string, 'null'], format: date-time}
+                          check_out_closes_at: {type: [string, 'null'], format: date-time}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /attendances/schedules/{schedule}:
+    parameters:
+      - $ref: '#/components/parameters/Schedule'
+    get:
+      tags: [Attendance]
+      summary: Chi tiết ca trong phạm vi được phép
+      responses:
+        '200':
+          description: Chi tiết và quyền điều chỉnh tại thời điểm đọc.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          attendance: {$ref: '#/components/schemas/Attendance'}
+                          can_correct: {type: boolean}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {description: Lịch không tồn tại hoặc đã hủy.}
+  /attendances/schedules/{schedule}/check-in:
+    parameters:
+      - $ref: '#/components/parameters/Schedule'
+    post:
+      tags: [Attendance]
+      summary: EMPLOYEE chấm công vào ca của mình
+      description: Không gửi thân yêu cầu. Thời điểm do máy chủ ghi.
+      responses:
+        '200': {$ref: '#/components/responses/Saved'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+  /attendances/schedules/{schedule}/check-out:
+    parameters:
+      - $ref: '#/components/parameters/Schedule'
+    post:
+      tags: [Attendance]
+      summary: EMPLOYEE chấm công ra khỏi ca đã vào
+      description: Không gửi thân yêu cầu. Thời điểm do máy chủ ghi.
+      responses:
+        '200': {$ref: '#/components/responses/Saved'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+  /attendances/schedules/{schedule}/correction:
+    parameters:
+      - $ref: '#/components/parameters/Schedule'
+    patch:
+      tags: [Attendance]
+      summary: ADMIN hoặc MANAGER xác nhận lại dữ liệu chấm công trong phạm vi
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [check_in_at, check_out_at, reason, revision]
+              properties:
+                check_in_at: {type: string, format: date-time, example: '2026-12-03T22:01:00+07:00'}
+                check_out_at: {type: [string, 'null'], format: date-time, example: '2026-12-04T06:02:00+07:00'}
+                reason: {type: string, minLength: 1, maxLength: 500}
+                revision: {type: integer, minimum: 0}
+      responses:
+        '200': {$ref: '#/components/responses/Saved'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: Phiên bản đã cũ. Tải lại chi tiết trước khi gửi lại.}
+        '422': {$ref: '#/components/responses/Invalid'}
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: laravel-session
+      description: Tên mặc định với APP_NAME=Laravel. Dùng tên SESSION_COOKIE thực tế khi triển khai.
+  parameters:
+    Schedule:
+      name: schedule
+      in: path
+      required: true
+      schema: {type: integer, minimum: 1}
+  responses:
+    Forbidden: {description: Tài khoản hoặc phạm vi cửa hàng không được phép.}
+    Invalid: {description: Dữ liệu hoặc trạng thái ca không hợp lệ cho thao tác.}
+    Saved:
+      description: Bản ghi đã được lưu cùng trạng thái của lịch.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Envelope'
+              - type: object
+                properties:
+                  data: {$ref: '#/components/schemas/Attendance'}
+  schemas:
+    Envelope:
+      type: object
+      required: [success, status, data]
+      properties:
+        success: {type: boolean}
+        status: {type: integer}
+    AttendanceStatus:
+      type: string
+      enum: [not_checked_in, checked_in, completed, missing_checkout, absent]
+    Attendance:
+      type: object
+      properties:
+        id: {type: [integer, 'null'], description: Mã bản ghi nếu đã có dữ liệu thực tế.}
+        schedule_id: {type: integer}
+        work_date: {type: string, format: date}
+        employee:
+          type: object
+          properties:
+            id: {type: integer}
+            code: {type: [string, 'null']}
+            name: {type: [string, 'null']}
+        store: {$ref: '#/components/schemas/Label'}
+        shift: {$ref: '#/components/schemas/Label'}
+        scheduled_start_at: {type: string, format: date-time}
+        scheduled_end_at: {type: string, format: date-time}
+        scheduled_break_minutes: {type: integer}
+        scheduled_work_seconds: {type: integer}
+        check_in_at: {type: [string, 'null'], format: date-time}
+        check_out_at: {type: [string, 'null'], format: date-time}
+        actual_work_seconds: {type: [integer, 'null']}
+        late_minutes: {type: [integer, 'null']}
+        early_leave_minutes: {type: [integer, 'null']}
+        status: {$ref: '#/components/schemas/AttendanceStatus'}
+        revision: {type: integer, minimum: 0}
+    Label:
+      type: object
+      properties:
+        id: {type: integer}
+        name: {type: [string, 'null']}

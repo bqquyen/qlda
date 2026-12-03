@@ -14,6 +14,7 @@ interface DashboardStats {
   active?: number;
   inactive?: number;
   schedules: number;
+  attendance_completed: number;
 }
 
 export default function DashboardPage() {
@@ -85,10 +86,10 @@ export default function DashboardPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className='pt-0'>
-            <EmptyState title='Chưa có dữ liệu' description='Tính năng chấm công sẽ được triển khai trong Phase 4' />
+            <p>{data.attendance_completed} ca đã hoàn tất</p>
           </CardContent>
           <CardFooter>
-            <button className='w-full text-sm text-brand-ink hover:underline font-medium'>Xem tất cả</button>
+            <Link href='/attendance' className='w-full text-sm text-brand-ink hover:underline font-medium'>Xem chấm công</Link>
           </CardFooter>
         </Card>
 

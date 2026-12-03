@@ -87,3 +87,15 @@ Dokument này mô tả các yêu cầu chức năng của hệ thống HRM A Cho
 ## 4. Phạm vi ngoài yêu cầu (Out of Scope)
 
 Không triển khai: bán hàng/POS, quản lý thực đơn, kho hàng, nguyên vật liệu, tuyển dụng, đào tạo, kế toán doanh nghiệp, bảo hiểm xã hội, thuế thu nhập cá nhân, nhận diện khuôn mặt, thiết bị chấm công vật lý, tích hợp thanh toán ngân hàng.
+## 5. Phase 4B — Quy tắc chấm công
+
+- Chấm công theo lịch được phân công. Nhân viên gửi thao tác vào hoặc ra và mã lịch trên đường dẫn. Máy chủ tự xác định thời điểm; thân yêu cầu không nhận mã nhân viên, trạng thái hoặc mốc giờ.
+- Ngày làm việc tính theo `Asia/Ho_Chi_Minh`. Với ca qua đêm, giờ kết thúc thuộc ngày tiếp theo. Timestamp chuẩn lưu UTC. Các cột giờ trên lịch chỉ là bản chiếu giờ địa phương phục vụ lịch cũ.
+- Mặc định cho vào ca từ 30 phút trước giờ bắt đầu đến ngay trước giờ kết thúc. Giờ ra phải từ giờ vào trở đi và chậm nhất 360 phút sau giờ kết thúc. Chỉ cho nhân viên, ca và cửa hàng đang hoạt động, với nhân viên còn thuộc cửa hàng được phân công. Mọi thao tác ghi khóa hàng lịch và kiểm tra lại phân quyền.
+- Chưa có giờ vào chỉ được hiển thị vắng khi đã tới giờ kết thúc. Có giờ vào nhưng chưa có giờ ra được hiển thị thiếu giờ ra sau thời hạn chấm công ra. Đây là trạng thái suy ra khi đọc, không tự sinh bản ghi, tự đóng ca hoặc tự điền giờ thiếu.
+- Mặc định không có dung sai đi muộn/về sớm. Khi vượt dung sai, số phút hiển thị là toàn bộ độ lệch dương so với ca, làm tròn lên. Hai chỉ dấu có thể đồng thời xuất hiện.
+- Thời lượng thực tế là chênh lệch hai timestamp theo giây. Thời lượng ca dự kiến trừ số phút nghỉ theo cấu hình ca; thời lượng thực tế không tự trừ giờ nghỉ vì chưa ghi nhận lúc nghỉ thật. Pha này không tính tiền tăng ca, khấu trừ, lương hay xử lý nghỉ phép.
+- ADMIN xem tất cả. MANAGER xem và điều chỉnh theo cửa hàng ghi trên lịch, kể cả sau khi nhân viên được chuyển cửa hàng. EMPLOYEE chỉ xem lịch sử của mình và chỉ ghi giờ vào/ra qua thao tác tự phục vụ.
+- Điều chỉnh cần lý do và phiên bản bản ghi. Chỉ thực hiện sau khi ca bắt đầu. Mặc định các timestamp phải trong khoảng 720 phút trước/sau ca, không ở tương lai và giờ ra không được trước giờ vào. Có thể lưu giờ vào đã xác minh và để trống giờ ra. Nhật ký lưu người sửa, cửa hàng, lịch, lý do, dữ liệu trước/sau và IP trong cùng giao dịch.
+- Cấu hình ngưỡng trong `backend/config/attendance.php` qua `ATTENDANCE_CHECK_IN_LEAD_MINUTES`, `ATTENDANCE_CHECK_OUT_GRACE_MINUTES`, `ATTENDANCE_LATE_GRACE_MINUTES`, `ATTENDANCE_EARLY_GRACE_MINUTES` và `ATTENDANCE_CORRECTION_MARGIN_MINUTES`. Cửa sổ đọc các ca đang mở áp dụng cấu hình hiện hành.
+- Danh sách mặc định hiển thị 30 ngày, gồm ca chưa có bản ghi. Có thể lọc khoảng ngày để xem lịch sử cũ hơn. Bản ghi cũ thiếu liên kết lịch vẫn được giữ trong DB để đối soát. API không suy đoán cửa hàng hay giờ của chúng.

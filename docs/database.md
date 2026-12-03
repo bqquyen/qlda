@@ -313,3 +313,10 @@ Không áp dụng cho: `work_schedules`, `attendances`, `payrolls`, `payroll_det
 - `payroll_details`: Chi tiết từng khoản lương (phụ cấp, khấu trừ...) để tính minh bạch.
 - `audit_logs`: Theo dõi các thao tác quản trị quan trọng (an ninh, giữימים).
 - `notifications`: Thông báo trong ứng dụng cho yêu cầu nghỉ phép, đổi ca, lương...
+### Phase 4B — Lịch sử và snapshot chấm công
+
+Migration `2026_12_03_000002_add_attendance_snapshots` thêm ràng buộc duy nhất cho `attendances.work_schedule_id`, giữ nguyên các hàng cũ. Nếu có nhiều hàng liên kết cùng một lịch, migration dừng trước khi thay đổi schema để đối soát thủ công.
+
+Các cột mới gồm `scheduled_start_at` và `scheduled_end_at` (UTC), `scheduled_break_minutes`, `actual_work_seconds` và `revision`. Khi ghi chấm công lần đầu, snapshot giữ mốc lịch dự kiến để sửa định nghĩa ca sau này không làm thay đổi kết quả lịch sử. Cửa hàng lịch sử lấy từ `work_schedules.store_id`, được giữ bằng ràng buộc tham chiếu và khóa sửa lịch sau khi có dữ liệu chấm công. Bản ghi thiếu snapshot cũ hiển thị giờ dự kiến theo định nghĩa ca hiện có cho đến khi được điều chỉnh. Không backfill timestamp thực tế chưa biết.
+
+Bản ghi mới lưu vòng đời `checked_in` hoặc `completed`. Lịch được chuyển tương ứng sang `in_progress` hoặc `completed`. Các trạng thái vắng/thiếu giờ ra được suy ra khi đọc. `late_minutes` và `early_leave_minutes` là chỉ dấu độc lập. `audit_logs` lưu lịch sử hiệu chỉnh theo `action = attendance.corrected`, `table_name = attendances` và `record_id`.

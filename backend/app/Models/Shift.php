@@ -30,10 +30,10 @@ class Shift extends Model
         'is_active' => 'boolean',
     ];
 
-    public function intervalOn(string $day): array
+    public function intervalOn(string $day, ?string $timezone = null): array
     {
-        $start = Carbon::parse($day.' '.$this->start_time);
-        $end = Carbon::parse($day.' '.$this->end_time);
+        $start = Carbon::parse($day.' '.$this->start_time, $timezone);
+        $end = Carbon::parse($day.' '.$this->end_time, $timezone);
 
         return [$start, $end->lt($start) ? $end->addDay() : $end];
     }
