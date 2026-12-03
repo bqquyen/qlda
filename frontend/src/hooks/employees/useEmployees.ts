@@ -107,7 +107,8 @@ export function useEmployeeMutations() {
     role_id: number;
   }) => {
     const response = await api.post('/api/employees', data);
-    queryClient.invalidateQueries({ queryKey: ['employees'] });
+    await queryClient.invalidateQueries({ queryKey: ['employees'] });
+    await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     return response.data;
   };
 
@@ -128,14 +129,16 @@ export function useEmployeeMutations() {
     },
   ) => {
     const response = await api.put(`/api/employees/${id}`, data);
-    queryClient.invalidateQueries({ queryKey: ['employees'] });
-    queryClient.invalidateQueries({ queryKey: ['employee', id] });
+    await queryClient.invalidateQueries({ queryKey: ['employees'] });
+    await queryClient.invalidateQueries({ queryKey: ['employee', id] });
+    await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     return response.data;
   };
 
   const deleteEmployee = async (id: number) => {
     const response = await api.delete(`/api/employees/${id}`);
-    queryClient.invalidateQueries({ queryKey: ['employees'] });
+    await queryClient.invalidateQueries({ queryKey: ['employees'] });
+    await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     return response.data;
   };
 

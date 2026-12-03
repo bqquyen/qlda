@@ -11,6 +11,13 @@ class AuthTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_spa_csrf_endpoint_issues_a_cookie(): void
+    {
+        $this->getJson('/sanctum/csrf-cookie')
+            ->assertNoContent()
+            ->assertCookie('XSRF-TOKEN', null, false);
+    }
+
     public function test_login_with_valid_credentials(): void
     {
         $role = Role::factory()->create(['slug' => 'admin']);

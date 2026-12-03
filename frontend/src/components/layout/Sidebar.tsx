@@ -68,7 +68,7 @@ export function Sidebar({
       </div>
 
       <nav className="flex-1 overflow-y-auto space-y-1 px-2 py-4">
-        {navItems.map((item) => {
+        {navItems.filter((item) => user?.role !== 'employee' || !['/employees', '/stores', '/positions', '/shifts', '/reports'].includes(item.href)).map((item) => {
           const isActive = pathname === item.href || pathname?.startsWith(item.href + '/');
           return (
             <Link

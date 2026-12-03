@@ -36,7 +36,7 @@ export default function ChangePasswordPage() {
   const onSubmit = async (data: FormData) => {
     setIsLoading(true);
     try {
-      await api.post('/auth/change-password', {
+      await api.post('/api/auth/change-password', {
         current_password: data.current_password,
         password: data.password,
         password_confirmation: data.password_confirmation,

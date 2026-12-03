@@ -51,13 +51,4 @@ class StoreEmployeeRequest extends FormRequest
         ];
     }
 
-    protected function prepareForValidation(): void
-    {
-        // Manager can only create employees in their own store
-        if ($this->user() && $this->user()->isManager()) {
-            $this->merge([
-                'store_id' => $this->user()->employee->store_id,
-            ]);
-        }
-    }
 }

@@ -42,13 +42,13 @@ class DatabaseSeeder extends Seeder
             'password' => Hash::make('password'),
             'role_id' => $adminRole->id,
         ]);
-        User::factory()->create([
+        $manager = User::factory()->create([
             'name' => 'Quản Lý Cửa Hàng',
             'email' => 'manager@achoen.com',
             'password' => Hash::make('password'),
             'role_id' => $managerRole->id,
         ]);
-        User::factory()->create([
+        $worker = User::factory()->create([
             'name' => 'Nhân Viên Phục Vụ',
             'email' => 'employee@achoen.com',
             'password' => Hash::make('password'),
@@ -105,12 +105,13 @@ class DatabaseSeeder extends Seeder
         ];
 
         // 5. Employees - 50 nhân viên
-        Employee::factory()->count(50)->create(function () use ($stores, $positions) {
-            $store = $stores->random();
-            $position = $positions[array_rand($positions)];
+        Employee::factory()->for($manager)->for($stores->first())->for($positions['quan_ly'])->create();
+        Employee::factory()->for($worker)->for($stores->first())->for($positions['phuc_vu'])->create();
+        Employee::factory()->count(48)->create(function () use ($stores, $positions, $employeeRole) {
             return [
-                'store_id' => $store->id,
-                'position_id' => $position->id,
+                'user_id' => User::factory()->state(['role_id' => $employeeRole->id]),
+                'store_id' => $stores->random()->id,
+                'position_id' => $positions[array_rand($positions)]->id,
             ];
         });
 

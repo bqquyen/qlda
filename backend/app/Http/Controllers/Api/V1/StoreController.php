@@ -11,6 +11,8 @@ use App\Models\Store;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 
 class StoreController extends Controller
 {
@@ -22,7 +24,17 @@ class StoreController extends Controller
 
     public function index(Request $request)
     {
+        Gate::authorize('viewAny', Store::class);
+        $request->validate([
+            'search' => ['sometimes', 'nullable', 'string', 'max:150'],
+            'sort' => ['sometimes', Rule::in(['name', 'created_at', 'id', 'employees_count', 'address'])],
+            'direction' => ['sometimes', Rule::in(['asc', 'desc'])],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+        ]);
         $query = Store::withCount('employees');
+        if ($request->user()->isManager()) {
+            $query->whereKey($request->user()->employee?->store_id);
+        }
 
         if ($request->has('search') && $request->search) {
             $search = $request->search;
@@ -89,6 +101,7 @@ class StoreController extends Controller
 
     public function show(Store $store)
     {
+        Gate::authorize('view', $store);
         $store->loadCount('employees');
 
         return response()->json([
@@ -103,10 +116,10 @@ class StoreController extends Controller
         try {
             $store->update([
                 'name' => $request->name ?? $store->name,
-                'address' => $request->address ?? $store->address,
-                'phone' => $request->phone ?? $store->phone,
-                'email' => $request->email ?? $store->email,
-                'manager_name' => $request->manager_name ?? $store->manager_name,
+                'address' => $request->has('address') ? $request->address : $store->address,
+                'phone' => $request->has('phone') ? $request->phone : $store->phone,
+                'email' => $request->has('email') ? $request->email : $store->email,
+                'manager_name' => $request->has('manager_name') ? $request->manager_name : $store->manager_name,
                 'is_active' => $request->has('is_active') ? $request->boolean('is_active') : $store->is_active,
             ]);
 

@@ -11,10 +11,11 @@ import { Button } from '@/components/ui/button';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { apiError } from '@/lib/api';
 
 export default function ProfilePage() {
   const { showToast } = useToast();
-  const { data, isLoading } = useProfile();
+  const { data, isLoading, isError, error } = useProfile();
   const { updateProfile } = useProfileMutations();
 
   const form = useForm({
@@ -24,7 +25,7 @@ export default function ProfilePage() {
       phone: z.string().optional(),
       address: z.string().optional(),
     })),
-    defaultValues: {
+    values: {
       name: data?.data?.name || '',
       email: data?.data?.email || '',
       phone: data?.data?.employee?.phone || '',
@@ -41,6 +42,8 @@ export default function ProfilePage() {
       showToast({ title: err.response?.data?.message || 'Lỗi', variant: 'destructive' });
     }
   };
+
+  if (isError) return <p role="alert">{apiError(error)}</p>;
 
   if (isLoading) {
     return <div className="flex items-center justify-center h-64">Đang tải...</div>;

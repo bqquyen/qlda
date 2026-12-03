@@ -3,13 +3,16 @@
 import * as React from 'react';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus, Search } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useEmployees, useEmployeeMutations } from '@/hooks/employees/useEmployees';
+import { usePositions } from '@/hooks/positions/usePositions';
+import { useStores } from '@/hooks/stores/useStores';
+import { useProfile } from '@/hooks/profile/useProfile';
+import { apiError } from '@/lib/api';
 import { PageHeader } from '@/components/ui/page-header';
 import { SearchInput } from '@/components/ui/search-input';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Pagination } from '@/components/ui/pagination';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -21,6 +24,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 export default function EmployeesPage() {
   const { showToast } = useToast();
   const router = useRouter();
+  const profile = useProfile();
+  const stores = useStores({ per_page: 100 });
+  const positions = usePositions({ per_page: 100 });
+  const admin = profile.data?.data.role.slug === 'admin';
   const [search, setSearch] = useState('');
   const [storeFilter, setStoreFilter] = useState<number | undefined>(undefined);
   const [positionFilter, setPositionFilter] = useState<number | undefined>(undefined);
@@ -29,8 +36,8 @@ export default function EmployeesPage() {
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<number | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const { data, isLoading, refetch } = useEmployees({
-    search,
+  const { data, isLoading, isError, error, refetch } = useEmployees({
+    search: search || undefined,
     store_id: storeFilter,
     position_id: positionFilter,
     is_active: isActiveFilter,
@@ -44,7 +51,8 @@ export default function EmployeesPage() {
     try {
       await deleteEmployee(id);
       showToast({ title: 'Xóa nhân viên thành công', variant: 'success' });
-      refetch();
+      if (data?.data.length === 1 && page > 1) setPage(page - 1);
+      else void refetch();
       setConfirmOpen(false);
     } catch (error) {
       const err = error as { response?: { data?: { message: string } } };
@@ -54,6 +62,8 @@ export default function EmployeesPage() {
       });
     }
   };
+
+  if (isError) return <p role="alert">{apiError(error)}</p>;
 
   if (isLoading) {
     return (
@@ -86,34 +96,26 @@ export default function EmployeesPage() {
       <div className="flex flex-col gap-4">
         <div className="flex flex-col md:flex-row md:items-center gap-4">
           <div className="flex-1 max-w-xl">
-            <SearchInput value={search} onChange={setSearch} placeholder="Tìm kiếm mã nhân viên, họ tên, email, điện thoại..." />
+            <SearchInput value={search} onChange={(value) => { setSearch(value); setPage(1); }} placeholder="Tìm kiếm mã nhân viên, họ tên, email, điện thoại..." />
           </div>
           <div className="flex-1 max-w-md">
             <select
               value={storeFilter ?? ''}
-              onChange={(e) => setStoreFilter(e.target.value ? Number(e.target.value) : undefined)}
+              onChange={(e) => { setStoreFilter(e.target.value ? Number(e.target.value) : undefined); setPage(1); }}
               className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="">Tất cả cửa hàng</option>
-              {employees.map((emp) => (
-                <option key={emp.store?.id} value={emp.store?.id}>
-                  {emp.store?.name}
-                </option>
-              ))}
+              {stores.data?.data.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </div>
           <div className="flex-1 max-w-md">
             <select
               value={positionFilter ?? ''}
-              onChange={(e) => setPositionFilter(e.target.value ? Number(e.target.value) : undefined)}
+              onChange={(e) => { setPositionFilter(e.target.value ? Number(e.target.value) : undefined); setPage(1); }}
               className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="">Tất cả chức vụ</option>
-              {employees.map((emp) => (
-                <option key={emp.position?.id} value={emp.position?.id}>
-                  {emp.position?.name}
-                </option>
-              ))}
+              {positions.data?.data.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </div>
           <div className="flex-1 max-w-sm">
@@ -121,6 +123,7 @@ export default function EmployeesPage() {
               value={isActiveFilter ? (isActiveFilter ? 'true' : 'false') : ''}
               onChange={(e) => {
                 const val = e.target.value;
+                setPage(1);
                 setIsActiveFilter(val === '' ? undefined : val === 'true');
               }}
               className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -142,7 +145,7 @@ export default function EmployeesPage() {
                 title="Không có nhân viên nào"
                 description="Không tìm thấy nhân viên nào phù hợp với bộ lọc hiện tại."
                 action={
-                  <Button onClick={() => setSearch('')}>Xóa bộ lọc</Button>
+                  <Button onClick={() => { setSearch(''); setStoreFilter(undefined); setPositionFilter(undefined); setIsActiveFilter(undefined); setPage(1); }}>Xóa bộ lọc</Button>
                 }
               />
             ) : (
@@ -171,13 +174,15 @@ export default function EmployeesPage() {
                           <StatusBadge isActive={employee.is_active} />
                         </TableCell>
                         <TableCell className="text-right">
+                          {(admin || employee.user?.role?.slug === 'employee') &&
                           <Button
                             size="sm"
                             onClick={() => router.push(`/employees/${employee.id}/edit`)}
                             className="text-sm"
                           >
                             Sửa
-                          </Button>
+                          </Button>}
+                          {admin &&
                           <Button
                             size="sm"
                             variant="destructive"
@@ -187,7 +192,7 @@ export default function EmployeesPage() {
                             }}
                           >
                             Xóa
-                          </Button>
+                          </Button>}
                         </TableCell>
                       </TableRow>
                     ))}

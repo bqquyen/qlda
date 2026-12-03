@@ -3,7 +3,8 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
-import { api } from '@/lib/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { api, apiError } from '@/lib/api';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -13,6 +14,8 @@ export default function DashboardGroupLayout({
   children,
 }: DashboardLayoutProps) {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const [error, setError] = React.useState('');
   const [user, setUser] = React.useState<{
     name: string;
     email: string;
@@ -23,14 +26,14 @@ export default function DashboardGroupLayout({
   React.useEffect(() => {
     const fetchUser = async () => {
       try {
-        const response = await api.get('/auth/user');
+        const response = await api.get('/api/auth/user');
         setUser({
           name: response.data.user.name,
           email: response.data.user.email,
           role: response.data.user.role.slug,
         });
-      } catch {
-        // User not authenticated, will be handled by middleware
+      } catch (error) {
+        setError(apiError(error));
       } finally {
         setIsLoading(false);
       }
@@ -38,22 +41,24 @@ export default function DashboardGroupLayout({
     fetchUser();
 
     const onUnauthorized = () => {
-      router.push('/login');
+      queryClient.clear();
+      router.replace('/login');
     };
 
     window.addEventListener('auth:unauthorized', onUnauthorized);
     return () => {
       window.removeEventListener('auth:unauthorized', onUnauthorized);
     };
-  }, [router]);
+  }, [router, queryClient]);
 
   const onLogout = async () => {
     try {
-      await api.post('/auth/logout');
-    } catch {
-      // ignore
+      await api.post('/api/auth/logout');
+      queryClient.clear();
+      router.replace('/login');
+    } catch (error) {
+      setError(apiError(error));
     }
-    router.push('/login');
   };
 
   if (isLoading) {
@@ -67,8 +72,11 @@ export default function DashboardGroupLayout({
     );
   }
 
+  if (!user) return <p role="alert" className="p-6">{error || 'Đang xác thực...'}</p>;
+
   return (
     <DashboardLayout user={user} onLogout={onLogout}>
+      {error && <p role="alert">{error}</p>}
       {children}
     </DashboardLayout>
   );

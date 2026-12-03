@@ -16,16 +16,19 @@ Route::prefix('auth')->group(function () {
     Route::post('/change-password', [AuthController::class, 'changePassword'])->middleware('auth:sanctum');
 });
 
-Route::get('/sanctum/csrf-cookie', function () {
-    return response()->json(['message' => 'CSRF cookie set']);
-});
-
 Route::middleware('auth:sanctum')->group(function () {
+    Route::get("dashboard", [\App\Http\Controllers\Api\V1\DashboardController::class, "show"]);
+    Route::get('employees/roles', [\App\Http\Controllers\Api\V1\EmployeeController::class, 'roles']);
     Route::apiResource('employees', \App\Http\Controllers\Api\V1\EmployeeController::class);
     Route::apiResource('stores', \App\Http\Controllers\Api\V1\StoreController::class);
     Route::apiResource('positions', \App\Http\Controllers\Api\V1\PositionController::class);
     Route::apiResource('shifts', \App\Http\Controllers\Api\V1\ShiftController::class);
-    Route::apiResource('work-schedules', \App\Http\Controllers\Api\V1\WorkScheduleController::class);
+    Route::post('shifts/{shift}/activate', [\App\Http\Controllers\Api\V1\ShiftController::class, 'activate']);
+    Route::post('shifts/{shift}/deactivate', [\App\Http\Controllers\Api\V1\ShiftController::class, 'deactivate']);
+    Route::get('work-schedules/personal', [\App\Http\Controllers\Api\V1\WorkScheduleController::class, 'personal']);
+    Route::post('work-schedules/bulk', [\App\Http\Controllers\Api\V1\WorkScheduleController::class, 'bulkStore']);
+    Route::apiResource('work-schedules', \App\Http\Controllers\Api\V1\WorkScheduleController::class)
+        ->parameters(['work-schedules' => 'schedule']);
     Route::apiResource('attendances', \App\Http\Controllers\Api\V1\AttendanceController::class);
     Route::apiResource('leave-requests', \App\Http\Controllers\Api\V1\LeaveRequestController::class);
     Route::apiResource('shift-exchange-requests', \App\Http\Controllers\Api\V1\ShiftExchangeRequestController::class);

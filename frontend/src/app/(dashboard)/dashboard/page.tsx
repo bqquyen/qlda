@@ -1,74 +1,38 @@
 "use client";
 
-import * as React from 'react';
+import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
 import { StatCard } from '@/components/ui/stat-card';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Users, Store, Clock, FileCheck } from 'lucide-react';
+import { api, apiError } from '@/lib/api';
 
-interface StatItem {
-  title: string;
-  value: string | number;
-  subtitle?: string;
-  icon: React.ReactNode;
-  color: string;
+interface DashboardStats {
+  employees?: number;
+  stores?: number;
+  active?: number;
+  inactive?: number;
+  schedules: number;
 }
 
 export default function DashboardPage() {
-  const [stats, setStats] = React.useState<StatItem[]>([]);
-  const [isLoading, setIsLoading] = React.useState(true);
+  const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+  const query = useQuery({
+    queryKey: ['dashboard', date],
+    queryFn: async () => (await api.get<{ data: DashboardStats }>('/api/dashboard', { params: { date } })).data.data,
+  });
 
-  React.useEffect(() => {
-    const loadStats = async () => {
-      try {
-        setStats([
-          {
-            title: 'Tổng số nhân viên',
-            value: '0',
-            subtitle: 'Chưa có dữ liệu',
-            icon: <Users className='h-5 w-5' />,
-            color: 'text-primary',
-          },
-          {
-            title: 'Tổng số cửa hàng',
-            value: '0',
-            subtitle: 'Chưa có dữ liệu',
-            icon: <Store className='h-5 w-5' />,
-            color: 'text-primary',
-          },
-          {
-            title: 'Nhân viên đang làm việc',
-            value: '0',
-            subtitle: 'Chưa có dữ liệu',
-            icon: <Clock className='h-5 w-5' />,
-            color: 'text-primary',
-          },
-          {
-            title: 'Nhân viên nghỉ việc',
-            value: '0',
-            subtitle: 'Chưa có dữ liệu',
-            icon: <FileCheck className='h-5 w-5' />,
-            color: 'text-primary',
-          },
-        ]);
-      } catch {
-        // Keep empty state
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    loadStats();
-  }, []);
-
-  if (isLoading) {
-    return (
-      <div className='flex flex-col items-center justify-center py-12'>
-        <div className='h-8 w-8 rounded-full bg-primary animate-pulse' />
-        <p className='mt-2 text-sm text-muted-foreground'>Đang tải...</p>
-      </div>
-    );
-  }
+  if (query.isPending) return <p role="status">Đang tải...</p>;
+  if (query.isError) return <p role="alert">{apiError(query.error)}</p>;
+  const data = query.data;
+  const stats = [
+    { title: 'Tổng số nhân viên', value: data.employees, icon: <Users className="h-5 w-5" /> },
+    { title: 'Tổng số cửa hàng', value: data.stores, icon: <Store className="h-5 w-5" /> },
+    { title: 'Nhân viên đang hoạt động', value: data.active, icon: <Clock className="h-5 w-5" /> },
+    { title: 'Nhân viên ngừng hoạt động', value: data.inactive, icon: <FileCheck className="h-5 w-5" /> },
+  ];
 
   return (
     <div className='space-y-6'>
@@ -85,8 +49,8 @@ export default function DashboardPage() {
       </div>
 
       <div className='grid gap-4 md:grid-cols-2 lg:grid-cols-4'>
-        {stats.map((stat) => (
-          <StatCard key={stat.title} {...stat} />
+        {stats.map(({ title, value, icon }) => value !== undefined && (
+          <StatCard key={title} title={title} value={value} icon={icon} />
         ))}
       </div>
 
@@ -99,10 +63,10 @@ export default function DashboardPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className='pt-0'>
-            <EmptyState title='Chưa có dữ liệu' description='Tính năng lịch làm việc sẽ được triển khai trong Phase 4' />
+            <p>{data.schedules} ca làm</p>
           </CardContent>
           <CardFooter>
-            <button className='w-full text-sm text-primary hover:underline font-medium'>Xem tất cả</button>
+            <Link href='/schedules' className='w-full text-sm text-primary hover:underline font-medium'>Xem tất cả</Link>
           </CardFooter>
         </Card>
 

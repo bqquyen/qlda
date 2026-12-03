@@ -77,7 +77,8 @@ export function useStoreMutations() {
     is_active?: boolean;
   }) => {
     const response = await api.post('/api/stores', data);
-    queryClient.invalidateQueries({ queryKey: ['stores'] });
+    await queryClient.invalidateQueries({ queryKey: ['stores'] });
+    await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     return response.data;
   };
 
@@ -93,14 +94,16 @@ export function useStoreMutations() {
     },
   ) => {
     const response = await api.put(`/api/stores/${id}`, data);
-    queryClient.invalidateQueries({ queryKey: ['stores'] });
-    queryClient.invalidateQueries({ queryKey: ['store', id] });
+    await queryClient.invalidateQueries({ queryKey: ['stores'] });
+    await queryClient.invalidateQueries({ queryKey: ['store', id] });
+    await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     return response.data;
   };
 
   const deleteStore = async (id: number) => {
     const response = await api.delete(`/api/stores/${id}`);
-    queryClient.invalidateQueries({ queryKey: ['stores'] });
+    await queryClient.invalidateQueries({ queryKey: ['stores'] });
+    await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     return response.data;
   };
 

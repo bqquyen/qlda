@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -24,9 +25,14 @@ class WorkSchedule extends Model
 
     protected $casts = [
         'work_date' => 'date',
-        'check_in_time' => 'time',
-        'check_out_time' => 'time',
+        'check_in_time' => 'string',
+        'check_out_time' => 'string',
     ];
+
+    protected function workDate(): Attribute
+    {
+        return Attribute::set(fn ($value) => $this->asDateTime($value)->toDateString());
+    }
 
     public function employee(): BelongsTo
     {
@@ -35,7 +41,7 @@ class WorkSchedule extends Model
 
     public function shift(): BelongsTo
     {
-        return $this->belongsTo(Shift::class);
+        return $this->belongsTo(Shift::class)->withTrashed();
     }
 
     public function store(): BelongsTo

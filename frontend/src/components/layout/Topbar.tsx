@@ -20,6 +20,7 @@ interface TopbarProps {
     email: string;
     role: string;
   };
+  onLogout: () => void;
   onThemeChange: (theme: 'light' | 'dark') => void;
   theme: 'light' | 'dark';
 }
@@ -28,6 +29,7 @@ export function Topbar({
   isCollapsed,
   setIsCollapsed,
   user,
+  onLogout,
   onThemeChange,
   theme,
 }: TopbarProps) {
@@ -102,7 +104,7 @@ export function Topbar({
               </Link>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem className='text-destructive' onClick={() => {}}>
+            <DropdownMenuItem className='text-destructive' onSelect={onLogout}>
               Đăng xuất
             </DropdownMenuItem>
           </DropdownMenuContent>

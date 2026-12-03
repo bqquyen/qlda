@@ -18,11 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'store.access' => \App\Http\Middleware\CheckStoreAccess::class,
         ]);
 
-        // Add session middleware to API routes for Sanctum cookie-based auth
-        $middleware->api(append: [
-            \Illuminate\Session\Middleware\StartSession::class,
-            \Illuminate\View\Middleware\ShareErrorsFromSession::class,
-        ]);
+        $middleware->api(prepend: ['web']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

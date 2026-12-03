@@ -11,6 +11,8 @@ use App\Models\Position;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 
 class PositionController extends Controller
 {
@@ -22,6 +24,13 @@ class PositionController extends Controller
 
     public function index(Request $request)
     {
+        Gate::authorize('viewAny', Position::class);
+        $request->validate([
+            'search' => ['sometimes', 'nullable', 'string', 'max:150'],
+            'sort' => ['sometimes', Rule::in(['name', 'created_at', 'id', 'employees_count', 'code', 'base_salary', 'hourly_rate'])],
+            'direction' => ['sometimes', Rule::in(['asc', 'desc'])],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+        ]);
         $query = Position::withCount('employees');
 
         if ($request->has('search') && $request->search) {
@@ -88,6 +97,7 @@ class PositionController extends Controller
 
     public function show(Position $position)
     {
+        Gate::authorize('view', $position);
         $position->loadCount('employees');
 
         return response()->json([
@@ -105,7 +115,7 @@ class PositionController extends Controller
                 'code' => $request->code ?? $position->code,
                 'base_salary' => $request->base_salary ?? $position->base_salary,
                 'hourly_rate' => $request->hourly_rate ?? $position->hourly_rate,
-                'description' => $request->description ?? $position->description,
+                'description' => $request->has('description') ? $request->description : $position->description,
                 'is_active' => $request->has('is_active') ? $request->boolean('is_active') : $position->is_active,
             ]);
 

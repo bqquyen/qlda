@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Api\V1;
 
+use App\Models\Shift;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -9,7 +10,10 @@ class ShiftStoreRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user() && $this->user()->can('create', 'shift');
+        $user = $this->user();
+
+        return $user->can('create', Shift::class)
+            && ($user->isAdmin() || ($user->employee && (string) $user->employee->store_id === (string) $this->input('store_id')));
     }
 
     public function rules(): array
@@ -22,10 +26,10 @@ class ShiftStoreRequest extends FormRequest
                 'required',
                 'string',
                 'max:20',
-                'unique:shifts,code,NULL,id,store_id,' . $this->store_id,
+                Rule::unique('shifts', 'code'),
             ],
-            'start_time' => ['required', 'date_format:H:i'],
-            'end_time' => ['required', 'date_format:H:i'],
+            'start_time' => ['required', 'date_format:H:i,H:i:s'],
+            'end_time' => ['required', 'date_format:H:i,H:i:s'],
             'break_minutes' => ['nullable', 'integer', 'min:0'],
         ];
     }

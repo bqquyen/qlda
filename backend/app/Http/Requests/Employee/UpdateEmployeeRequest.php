@@ -23,7 +23,7 @@ class UpdateEmployeeRequest extends FormRequest
 
         // Manager can only update employees in their own store
         if ($user->isManager()) {
-            return $employee->store_id === $user->employee->store_id;
+            return $employee->store_id === $user->employee?->store_id;
         }
 
         // Employees cannot update other employees via this endpoint

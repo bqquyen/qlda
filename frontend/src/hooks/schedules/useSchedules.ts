@@ -1,7 +1,7 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
-interface WorkSchedule {
+export interface WorkSchedule {
   id: number;
   employee_id: number;
   shift_id: number;
@@ -11,7 +11,7 @@ interface WorkSchedule {
   check_out_time: string | null;
   status: string;
   notes: string | null;
-  employee: { id: number; employee_code: string; name: string } | null;
+  employee: { id: number; employee_code: string; name: string | null } | null;
   shift: { id: number; name: string; code: string; start_time: string; end_time: string } | null;
   store: { id: number; name: string } | null;
   created_at: string;
@@ -44,25 +44,12 @@ interface UseSchedulesParams {
   page?: number;
 }
 
-export function useSchedules(params: UseSchedulesParams = {}) {
+export function useSchedules(params: UseSchedulesParams = {}, personal = false, enabled = true) {
   return useQuery<WorkScheduleListResponse, Error>({
-    queryKey: ['schedules', params],
+    queryKey: ['schedules', personal, params],
+    enabled,
     queryFn: async () => {
-      const response = await api.get('/api/work-schedules', {
-        params: {
-          start_date: params.start_date,
-          end_date: params.end_date,
-          employee_id: params.employee_id,
-          store_id: params.store_id,
-          shift_id: params.shift_id,
-          status: params.status,
-          only_active: params.only_active,
-          sort: params.sort,
-          direction: params.direction,
-          per_page: params.per_page,
-          page: params.page,
-        },
-      });
+      const response = await api.get(personal ? '/api/work-schedules/personal' : '/api/work-schedules', { params });
       return response.data;
     },
   });
@@ -89,7 +76,8 @@ export function useScheduleMutations() {
     status?: string;
   }) => {
     const response = await api.post('/api/work-schedules', data);
-    queryClient.invalidateQueries({ queryKey: ['schedules'] });
+    await queryClient.invalidateQueries({ queryKey: ['schedules'] });
+    await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     return response.data;
   };
 
@@ -100,20 +88,23 @@ export function useScheduleMutations() {
     status?: string;
   }) => {
     const response = await api.put(`/api/work-schedules/${id}`, data);
-    queryClient.invalidateQueries({ queryKey: ['schedules'] });
-    queryClient.invalidateQueries({ queryKey: ['schedule', id] });
+    await queryClient.invalidateQueries({ queryKey: ['schedules'] });
+    await queryClient.invalidateQueries({ queryKey: ['schedule', id] });
+    await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     return response.data;
   };
 
   const deleteSchedule = async (id: number) => {
     const response = await api.delete(`/api/work-schedules/${id}`);
-    queryClient.invalidateQueries({ queryKey: ['schedules'] });
+    await queryClient.invalidateQueries({ queryKey: ['schedules'] });
+    await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     return response.data;
   };
 
   const bulkAssign = async (assignments: { employee_id: number; shift_id: number; work_date: string }[]) => {
     const response = await api.post('/api/work-schedules/bulk', { assignments });
-    queryClient.invalidateQueries({ queryKey: ['schedules'] });
+    await queryClient.invalidateQueries({ queryKey: ['schedules'] });
+    await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     return response.data;
   };
 

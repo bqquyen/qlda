@@ -14,7 +14,7 @@ class UserResource extends JsonResource
             'name' => $this->name,
             'email' => $this->email,
             'role' => $this->whenLoaded('role'),
-            'employee' => $this->whenLoaded('employee.store', 'employee.position'),
+            'employee' => $this->whenLoaded('employee'),
         ];
     }
 }

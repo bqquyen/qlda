@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+use Illuminate\Support\Carbon;
+
 class Shift extends Model
 {
     use HasFactory, SoftDeletes;
@@ -27,6 +29,21 @@ class Shift extends Model
         'break_minutes' => 'integer',
         'is_active' => 'boolean',
     ];
+
+    public function intervalOn(string $day): array
+    {
+        $start = Carbon::parse($day.' '.$this->start_time);
+        $end = Carbon::parse($day.' '.$this->end_time);
+
+        return [$start, $end->lt($start) ? $end->addDay() : $end];
+    }
+
+    public function durationMinutes(): int
+    {
+        [$start, $end] = $this->intervalOn('2000-01-01');
+
+        return (int) $start->diffInMinutes($end) - ($this->break_minutes ?? 0);
+    }
 
     public function store(): BelongsTo
     {

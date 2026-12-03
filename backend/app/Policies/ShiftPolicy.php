@@ -36,10 +36,7 @@ class ShiftPolicy
             return $shift->store_id === $user->employee?->store_id;
         }
 
-        // Employee can view shifts assigned to their schedules
-        return $shift->workSchedules()
-            ->where('employee_id', $user->employee?->id)
-            ->exists();
+        return false;
     }
 
     /**
@@ -63,10 +60,7 @@ class ShiftPolicy
             return $shift->store_id === $user->employee?->store_id;
         }
 
-        // Employee can only update their own assigned shifts
-        return $shift->workSchedules()
-            ->where('employee_id', $user->employee?->id)
-            ->exists();
+        return false;
     }
 
     /**

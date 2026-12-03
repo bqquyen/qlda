@@ -2,33 +2,17 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Http\Controllers\Api\V1\BaseController;
 use App\Http\Requests\Api\V1\ShiftStoreRequest;
 use App\Http\Requests\Api\V1\ShiftUpdateRequest;
 use App\Models\Shift;
-use App\Policies\ShiftPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
-/**
- * Shift Management API Controller
- *
- * Follows Laravel conventions:
- * - Form Requests for validation
- * - API Resources for consistent responses
- * - Policies for authorization
- * - Eloquent relationships
- * - Database transactions where needed
- */
 class ShiftController extends BaseController
 {
-    protected $policyClass = ShiftPolicy::class;
-
-    public function __construct()
-    {
-        // Middleware applied at route level in routes/api.php
-    }
-
     /**
      * Display a listing of shifts with search, filtering, sorting, and pagination.
      */
@@ -36,7 +20,18 @@ class ShiftController extends BaseController
     {
         Gate::authorize('viewAny', Shift::class);
 
+        $filters = $request->validate([
+            'search' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'store_id' => ['sometimes', 'integer'],
+            'status' => ['sometimes', Rule::in(['active', 'inactive'])],
+            'sort' => ['sometimes', Rule::in(['name', 'code', 'start_time', 'created_at', 'id'])],
+            'direction' => ['sometimes', Rule::in(['asc', 'desc'])],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+        ]);
         $query = Shift::with(['store', 'position']);
+        if ($request->user()->isManager()) {
+            $query->where('store_id', $request->user()->employee?->store_id);
+        }
 
         // Search filter
         if ($request->filled('search')) {
@@ -44,7 +39,7 @@ class ShiftController extends BaseController
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('code', 'like', "%{$search}%")
-                    ->orWhere('stores.name', 'like', "%{$search}%");
+                    ->orWhereHas('store', fn ($store) => $store->where('name', 'like', "%{$search}%"));
             });
         }
 
@@ -58,26 +53,9 @@ class ShiftController extends BaseController
             $query->where('is_active', $request->get('status') === 'active');
         }
 
-        // Sorting
-        $sortBy = $request->get('sort', 'created_at');
-        $direction = $request->get('direction', 'desc');
-        $query->orderBy($sortBy, $direction);
-
-        $perPage = $request->get('per_page', 15);
-        $shifts = $query->paginate($perPage);
-
-        return response()->json([
-            'success' => true,
-            'data' => $shifts->items(),
-            'meta' => [
-                'total' => $shifts->total(),
-                'per_page' => $shifts->perPage(),
-                'current_page' => $shifts->currentPage(),
-                'last_page' => $shifts->lastPage(),
-                'next_page_url' => $shifts->nextPageUrl(),
-                'prev_page_url' => $shifts->previousPageUrl(),
-            ],
-        ], 200);
+        return $this->paginatedResponse($query
+            ->orderBy($filters['sort'] ?? 'created_at', $filters['direction'] ?? 'desc')
+            ->orderBy('id')->paginate($filters['per_page'] ?? 15)->withQueryString());
     }
 
     /**
@@ -87,7 +65,7 @@ class ShiftController extends BaseController
     {
         Gate::authorize('view', $shift);
 
-        return $this->successResponse($shift->load(['store', 'position', 'workSchedules']));
+        return $this->successResponse($shift->load(['store', 'position']));
     }
 
     /**
@@ -98,10 +76,18 @@ class ShiftController extends BaseController
         Gate::authorize('create', Shift::class);
 
         $validated = $request->validated();
+        foreach (['start_time', 'end_time'] as $field) {
+            if (isset($validated[$field]) && strlen($validated[$field]) === 5) {
+                $validated[$field] .= ':00';
+            }
+        }
 
-        $shift = Shift::create($validated);
+        $shift = new Shift($validated);
+        $shift->break_minutes ??= 0;
+        $this->validateDuration($shift);
+        $shift->save();
 
-        return $this->successResponse($shift->load(['store', 'position']), 201, 'Ca lam da duoc tao thanh cong');
+        return $this->successResponse($shift->refresh()->load(['store', 'position']), 201, 'Ca lam da duoc tao thanh cong');
     }
 
     /**
@@ -113,9 +99,27 @@ class ShiftController extends BaseController
 
         $validated = $request->validated();
 
-        $shift->update($validated);
+        return DB::transaction(function () use ($request, $shift, $validated) {
+            $shift = Shift::lockForUpdate()->findOrFail($shift->id);
+            Gate::authorize('update', $shift);
+            abort_if($request->user()->isManager() && isset($validated['store_id'])
+                && (int) $validated['store_id'] !== $shift->store_id, 403);
 
-        return $this->successResponse($shift->load(['store', 'position']), 'Ca lam da duoc cap nhat thanh cong');
+            foreach (['start_time', 'end_time'] as $field) {
+                if (isset($validated[$field]) && strlen($validated[$field]) === 5) {
+                    $validated[$field] .= ':00';
+                }
+            }
+            $shift->fill($validated);
+            $shift->break_minutes ??= 0;
+            $this->validateDuration($shift);
+            if ($shift->isDirty(['store_id', 'start_time', 'end_time']) && $shift->workSchedules()->exists()) {
+                throw ValidationException::withMessages(['start_time' => 'Không thể đổi giờ hoặc cửa hàng của ca đã được phân công.']);
+            }
+            $shift->save();
+
+            return $this->successResponse($shift->load(['store', 'position']), message: 'Ca lam da duoc cap nhat thanh cong');
+        }, 3);
     }
 
     /**
@@ -127,7 +131,7 @@ class ShiftController extends BaseController
 
         $shift->update(['is_active' => true]);
 
-        return $this->successResponse($shift->load(['store', 'position']), 'Ca lam da duoc kich hoat');
+        return $this->successResponse($shift->load(['store', 'position']), message: 'Ca lam da duoc kich hoat');
     }
 
     /**
@@ -137,14 +141,17 @@ class ShiftController extends BaseController
     {
         Gate::authorize('update', $shift);
 
-        // Prevent deactivating shifts that are referenced by active schedules
-        if ($shift->workSchedules()->where('status', 'scheduled')->exists()) {
-            return $this->errorResponse('Khong the khong kich hoat ca lam dang duoc phan cong trong luc lam viec', 422);
-        }
+        return DB::transaction(function () use ($shift) {
+            $shift = Shift::lockForUpdate()->findOrFail($shift->id);
+            Gate::authorize('update', $shift);
+            if ($shift->workSchedules()->where('status', 'scheduled')->exists()) {
+                return $this->errorResponse('Không thể vô hiệu hóa ca làm đang được phân công', 422);
+            }
 
-        $shift->update(['is_active' => false]);
+            $shift->update(['is_active' => false]);
 
-        return $this->successResponse($shift->load(['store', 'position']), 'Ca lam da duoc vo hieu hoa');
+            return $this->successResponse($shift->load(['store', 'position']), message: 'Ca lam da duoc vo hieu hoa');
+        }, 3);
     }
 
     /**
@@ -154,13 +161,23 @@ class ShiftController extends BaseController
     {
         Gate::authorize('delete', $shift);
 
-        // Prevent deletion of shifts referenced by existing schedules
-        if ($shift->workSchedules()->exists()) {
-            return $this->errorResponse('Khong the xoa ca lam dang tham chieu boi luc lam viec ton tai', 422);
+        return DB::transaction(function () use ($shift) {
+            $shift = Shift::lockForUpdate()->findOrFail($shift->id);
+            Gate::authorize('delete', $shift);
+            if ($shift->workSchedules()->exists()) {
+                return $this->errorResponse('Không thể xóa ca làm đã được phân công', 422);
+            }
+
+            $shift->delete();
+
+            return $this->successResponse(null, message: 'Ca lam da duoc xoa thanh cong');
+        }, 3);
+    }
+
+    private function validateDuration(Shift $shift): void
+    {
+        if ($shift->durationMinutes() <= 0) {
+            throw ValidationException::withMessages(['end_time' => 'Giờ làm việc phải dài hơn thời gian nghỉ.']);
         }
-
-        $shift->delete();
-
-        return $this->successResponse(null, 'Ca lam da duoc xoa thanh cong');
     }
 }

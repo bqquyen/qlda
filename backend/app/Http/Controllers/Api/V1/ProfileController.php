@@ -41,9 +41,7 @@ class ProfileController extends Controller
 
             if ($user->employee) {
                 $user->employee->update([
-                    'phone' => $request->phone,
-                    'address' => $request->address,
-                    'date_of_birth' => $request->date_of_birth,
+                    ...$request->safe()->only(['phone', 'address', 'date_of_birth']),
                 ]);
             }
 

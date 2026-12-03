@@ -32,7 +32,8 @@ export default function LoginPage() {
   const onSubmit = async (data: LoginFormData) => {
     setIsLoading(true);
     try {
-      const response = await api.post('/auth/login', data);
+      await api.get('/sanctum/csrf-cookie');
+      const response = await api.post('/api/auth/login', data);
       if (response.data.message === 'Đăng nhập thành công.') {
         showToast({ title: 'Đăng nhập thành công', variant: 'success' });
         router.push('/dashboard');

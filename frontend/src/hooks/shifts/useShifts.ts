@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
-interface Shift {
+export interface Shift {
   id: number;
   store_id: number;
   position_id: number | null;
@@ -47,7 +47,7 @@ export function useShifts(params: UseShiftsParams = {}) {
         params: {
           search: params.search,
           store_id: params.store_id,
-          is_active: params.is_active,
+          status: params.is_active === undefined ? undefined : params.is_active ? 'active' : 'inactive',
           sort: params.sort,
           direction: params.direction,
           per_page: params.per_page,
@@ -75,7 +75,7 @@ export function useShiftMutations() {
 
   const createShift = async (data: {
     store_id: number;
-    position_id?: number;
+    position_id?: number | null;
     name: string;
     code: string;
     start_time: string;
@@ -83,7 +83,8 @@ export function useShiftMutations() {
     break_minutes?: number;
   }) => {
     const response = await api.post('/api/shifts', data);
-    queryClient.invalidateQueries({ queryKey: ['shifts'] });
+    await queryClient.invalidateQueries({ queryKey: ['shifts'] });
+    await queryClient.invalidateQueries({ queryKey: ['schedules'] });
     return response.data;
   };
 
@@ -93,29 +94,34 @@ export function useShiftMutations() {
     start_time?: string;
     end_time?: string;
     break_minutes?: number;
-    is_active?: boolean;
+    position_id?: number | null;
+    store_id?: number;
   }) => {
     const response = await api.put(`/api/shifts/${id}`, data);
-    queryClient.invalidateQueries({ queryKey: ['shifts'] });
+    await queryClient.invalidateQueries({ queryKey: ['shifts'] });
+    await queryClient.invalidateQueries({ queryKey: ['schedules'] });
     queryClient.invalidateQueries({ queryKey: ['shift', id] });
     return response.data;
   };
 
   const deleteShift = async (id: number) => {
     const response = await api.delete(`/api/shifts/${id}`);
-    queryClient.invalidateQueries({ queryKey: ['shifts'] });
+    await queryClient.invalidateQueries({ queryKey: ['shifts'] });
+    await queryClient.invalidateQueries({ queryKey: ['schedules'] });
     return response.data;
   };
 
   const activateShift = async (id: number) => {
     const response = await api.post(`/api/shifts/${id}/activate`);
-    queryClient.invalidateQueries({ queryKey: ['shifts'] });
+    await queryClient.invalidateQueries({ queryKey: ['shifts'] });
+    await queryClient.invalidateQueries({ queryKey: ['schedules'] });
     return response.data;
   };
 
   const deactivateShift = async (id: number) => {
     const response = await api.post(`/api/shifts/${id}/deactivate`);
-    queryClient.invalidateQueries({ queryKey: ['shifts'] });
+    await queryClient.invalidateQueries({ queryKey: ['shifts'] });
+    await queryClient.invalidateQueries({ queryKey: ['schedules'] });
     return response.data;
   };
 

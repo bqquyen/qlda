@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Api\V1;
 
+use App\Models\Shift;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -9,13 +10,15 @@ class ShiftUpdateRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user() && $this->user()->can('update', $this->route('shift'));
+        $user = $this->user();
+        $shift = $this->route('shift');
+
+        return $user->can('update', $shift)
+            && ($user->isAdmin() || ! $this->has('store_id') || (string) $shift->store_id === (string) $this->input('store_id'));
     }
 
     public function rules(): array
     {
-        $shiftId = $this->route('shift')?->id;
-
         return [
             'store_id' => ['sometimes', 'required', 'exists:stores,id'],
             'position_id' => ['nullable', 'exists:positions,id'],
@@ -25,10 +28,10 @@ class ShiftUpdateRequest extends FormRequest
                 'required',
                 'string',
                 'max:20',
-                'unique:shifts,code,NULL,id,store_id,' . $this->store_id,
+                Rule::unique('shifts', 'code')->ignore($this->route('shift')),
             ],
-            'start_time' => ['sometimes', 'required', 'date_format:H:i'],
-            'end_time' => ['sometimes', 'required', 'date_format:H:i'],
+            'start_time' => ['sometimes', 'required', 'date_format:H:i,H:i:s'],
+            'end_time' => ['sometimes', 'required', 'date_format:H:i,H:i:s'],
             'break_minutes' => ['nullable', 'integer', 'min:0'],
         ];
     }

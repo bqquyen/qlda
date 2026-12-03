@@ -77,7 +77,7 @@ export function usePositionMutations() {
     is_active?: boolean;
   }) => {
     const response = await api.post('/api/positions', data);
-    queryClient.invalidateQueries({ queryKey: ['positions'] });
+    await queryClient.invalidateQueries({ queryKey: ['positions'] });
     return response.data;
   };
 
@@ -93,14 +93,14 @@ export function usePositionMutations() {
     },
   ) => {
     const response = await api.put(`/api/positions/${id}`, data);
-    queryClient.invalidateQueries({ queryKey: ['positions'] });
-    queryClient.invalidateQueries({ queryKey: ['position', id] });
+    await queryClient.invalidateQueries({ queryKey: ['positions'] });
+    await queryClient.invalidateQueries({ queryKey: ['position', id] });
     return response.data;
   };
 
   const deletePosition = async (id: number) => {
     const response = await api.delete(`/api/positions/${id}`);
-    queryClient.invalidateQueries({ queryKey: ['positions'] });
+    await queryClient.invalidateQueries({ queryKey: ['positions'] });
     return response.data;
   };
 

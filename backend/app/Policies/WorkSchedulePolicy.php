@@ -31,7 +31,7 @@ class WorkSchedulePolicy
         }
 
         // Employee can only view their own schedule
-        return $schedule->employee_id === $user->employee?->id;
+        return $user->isEmployee() && $schedule->employee_id === $user->employee?->id;
     }
 
     public function create(User $user): bool
@@ -49,8 +49,7 @@ class WorkSchedulePolicy
             return $schedule->store_id === $user->employee?->store_id;
         }
 
-        // Employee can only update their own schedule
-        return $schedule->employee_id === $user->employee?->id;
+        return false;
     }
 
     public function delete(User $user, WorkSchedule $schedule): bool
