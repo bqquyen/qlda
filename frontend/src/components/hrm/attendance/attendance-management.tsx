@@ -134,7 +134,7 @@ function AttendanceDetail({ id, onSaved }: { id: number; onSaved: () => void }) 
         <p className="font-semibold">{row.employee.name} · {row.shift.name}</p>
         <p className="text-muted-foreground">{row.store.name}</p>
         <p>{timestamp(row.scheduled_start_at)} – {timestamp(row.scheduled_end_at)}</p>
-        <Status status={row.status} />
+        <Status row={row} />
       </div>
       {conflict && <p role="alert" className="text-sm text-danger">
         Dữ liệu đã thay đổi. Hãy kiểm tra lại nhân viên, ca và giờ thực tế trước khi lưu.

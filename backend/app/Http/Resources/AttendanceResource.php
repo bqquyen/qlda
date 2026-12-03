@@ -23,7 +23,8 @@ class AttendanceResource extends JsonResource
         $in = $record?->check_in_at;
         $out = $record?->check_out_at;
 
-        $completed = $in && $out && ! $clock->invalidChronology($record);
+        $status = $clock->state($this->resource, $this->now);
+        $eligible = $status === 'completed';
 
         return [
             'id' => $record?->id,
@@ -38,11 +39,13 @@ class AttendanceResource extends JsonResource
             'scheduled_work_seconds' => max(0, $end->timestamp - $start->timestamp - 60 * $breakMinutes),
             'check_in_at' => $in?->toIso8601String(),
             'check_out_at' => $out?->toIso8601String(),
-            'actual_work_seconds' => $completed ? $out->timestamp - $in->timestamp : null,
+            'actual_work_seconds' => $eligible ? $out->timestamp - $in->timestamp : null,
             'late_minutes' => $in && ! $clock->invalidChronology($record) ? $record->late_minutes : null,
-            'early_leave_minutes' => $completed ? $record->early_leave_minutes : null,
+            'early_leave_minutes' => $in && $out && ! $clock->invalidChronology($record) ? $record->early_leave_minutes : null,
             'schedule_version' => $clock->scheduleVersion($this->resource),
-            'status' => $clock->state($this->resource, $this->now),
+            'status' => $status,
+            'reconciliation_reason' => $clock->reconciliationReason($record),
+            'payroll_eligible' => $eligible,
             'revision' => $record?->revision ?? 0,
         ];
     }

@@ -59,7 +59,7 @@ export function PersonalAttendance() {
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xl font-semibold">{row.shift.name}</h2>
-              <Status status={row.status} />
+              <Status row={row} />
             </div>
             <p className="flex items-center gap-2 text-sm text-muted-foreground"><Store className="size-4" />{row.store.name}</p>
           </CardHeader>
@@ -120,7 +120,7 @@ export function PersonalAttendance() {
               {history.data.data.map((item) => (
                 <article key={item.schedule_id} className="space-y-2 rounded-lg border bg-card p-4 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="font-semibold">{item.shift.name}</h3><Status status={item.status} />
+                    <h3 className="font-semibold">{item.shift.name}</h3><Status row={item} />
                   </div>
                   <p className="text-muted-foreground">{item.store.name}</p>
                   <p>{timestamp(item.scheduled_start_at)} – {timestamp(item.scheduled_end_at)}</p>

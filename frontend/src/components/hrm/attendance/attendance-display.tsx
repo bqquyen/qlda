@@ -32,11 +32,19 @@ export function duration(seconds: number | null) {
     .filter(Boolean).join(' ') || '0 phút';
 }
 
-export function Status({ status }: { status: AttendanceStatus }) {
+export function Status({ row }: { row: Attendance }) {
+  const { status } = row;
   const variant = status === 'completed' || status === 'checked_in' ? 'success'
     : status === 'missing_checkout' || status === 'absent' || status === 'requires_reconciliation' ? 'warning' : 'secondary';
 
-  return <Badge variant={variant}>{statusLabels[status]}</Badge>;
+  return (
+    <div className="space-y-1">
+      <Badge variant={variant}>{statusLabels[status]}</Badge>
+      {row.reconciliation_reason === 'overlapping_intervals' && (
+        <p className="text-xs text-muted-foreground">Giờ chấm công thực tế trùng với một lượt chấm công khác.</p>
+      )}
+    </div>
+  );
 }
 
 export function Flags({ row }: { row: Attendance }) {
@@ -76,7 +84,7 @@ export function AttendanceTable({ rows, onReview }: { rows: Attendance[]; onRevi
                 <div>Vào {timestamp(row.check_in_at)}</div><div>Ra {timestamp(row.check_out_at)}</div>
               </TableCell>
               <TableCell className="whitespace-nowrap">{duration(row.actual_work_seconds)}</TableCell>
-              <TableCell><div className="space-y-1"><Status status={row.status} /><Flags row={row} /></div></TableCell>
+              <TableCell><div className="space-y-1"><Status row={row} /><Flags row={row} /></div></TableCell>
               {onReview && <TableCell><Button variant="outline" size="sm" onClick={() => onReview(row.schedule_id)}>Xem chi tiết</Button></TableCell>}
             </TableRow>
           ))}

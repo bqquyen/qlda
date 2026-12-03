@@ -6,6 +6,8 @@ use App\Models\Attendance;
 use App\Models\WorkSchedule;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Facades\DB;
 
 class AttendanceClock
 {
@@ -64,6 +66,44 @@ class AttendanceClock
             && ($record->check_in_at === null || $record->check_out_at->lt($record->check_in_at));
     }
 
+    public function reconciliationReason(?Attendance $record): ?string
+    {
+        if ($this->invalidChronology($record)) {
+            return 'invalid_timestamps';
+        }
+
+        return $record?->has_actual_overlap ? 'overlapping_intervals' : null;
+    }
+
+    /**
+     * Correlates to the outer attendances row. The other interval is deliberately
+     * independent of work date, store, schedule linkage and viewer visibility.
+     */
+    public function overlappingIntervals(): QueryBuilder
+    {
+        return DB::table('attendances as conflicting_attendance')->selectRaw('1')
+            ->whereColumn('conflicting_attendance.employee_id', 'attendances.employee_id')
+            ->whereColumn('conflicting_attendance.id', '!=', 'attendances.id')
+            ->whereColumn('attendances.check_in_at', '<', 'attendances.check_out_at')
+            ->whereColumn('conflicting_attendance.check_in_at', '<', 'conflicting_attendance.check_out_at')
+            ->whereColumn('conflicting_attendance.check_in_at', '<', 'attendances.check_out_at')
+            ->whereColumn('conflicting_attendance.check_out_at', '>', 'attendances.check_in_at');
+    }
+
+    /** Apply to attendance queries using the unaliased attendances table. */
+    public function applyPayrollEligibility(Builder $query): Builder
+    {
+        return $query->whereNotNull('attendances.check_in_at')
+            ->whereColumn('attendances.check_out_at', '>=', 'attendances.check_in_at')
+            ->whereNotExists($this->overlappingIntervals())
+            ->whereExists(DB::table('work_schedules as eligible_schedule')->selectRaw('1')
+                ->whereColumn('eligible_schedule.id', 'attendances.work_schedule_id')
+                ->whereColumn('eligible_schedule.employee_id', 'attendances.employee_id')
+                ->where(fn (QueryBuilder $link) => $link->whereNull('attendances.shift_id')
+                    ->orWhereColumn('eligible_schedule.shift_id', 'attendances.shift_id'))
+                ->where('eligible_schedule.status', '!=', 'cancelled'));
+    }
+
     public function state(WorkSchedule $schedule, CarbonImmutable $now): string
     {
         $record = $this->record($schedule);
@@ -71,7 +111,7 @@ class AttendanceClock
 
         return match (true) {
             $schedule->status === 'cancelled' => 'cancelled',
-            $this->invalidChronology($record) => 'requires_reconciliation',
+            $this->reconciliationReason($record) !== null => 'requires_reconciliation',
             $record?->check_out_at !== null => 'completed',
             $record?->check_in_at !== null => $now->gt($this->closesAt($end)) ? 'missing_checkout' : 'checked_in',
             default => $now->gte($end) ? 'absent' : 'not_checked_in',
@@ -100,8 +140,7 @@ class AttendanceClock
         };
 
         if ($status === 'completed') {
-            $query->whereNotNull('attendances.check_in_at')
-                ->whereColumn('attendances.check_out_at', '>=', 'attendances.check_in_at');
+            $this->applyPayrollEligibility($query);
 
             return;
         }
@@ -109,7 +148,8 @@ class AttendanceClock
         if ($status === 'requires_reconciliation') {
             $query->whereNotNull('attendances.check_out_at')->where(fn (Builder $builder) => $builder
                 ->whereNull('attendances.check_in_at')
-                ->orWhereColumn('attendances.check_out_at', '<', 'attendances.check_in_at'));
+                ->orWhereColumn('attendances.check_out_at', '<', 'attendances.check_in_at')
+                ->orWhereExists($this->overlappingIntervals()));
 
             return;
         }

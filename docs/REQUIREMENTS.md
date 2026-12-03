@@ -106,3 +106,10 @@ Không triển khai: bán hàng/POS, quản lý thực đơn, kho hàng, nguyên
 - Mốc ra đúng hạn cuối được phép. Sau mốc này, lượt chưa có giờ ra chuyển sang trạng thái thiếu giờ ra. Nhân viên có thể mở lịch đủ điều kiện tiếp theo. Bản ghi thiếu giờ ra giữ nguyên mốc vào và không cung cấp thời lượng cho lương. Khi đối soát giờ ra về sau, khoảng đã xác minh vẫn phải không trùng với các khoảng thực tế khác.
 - Chuyển cửa hàng hoặc vô hiệu hóa ca làm yêu cầu đối soát các lượt còn thiếu giờ ra, kể cả lượt đã hết hạn. Quản trị viên vẫn có thể ngừng tài khoản ngay và thu hồi phiên. Người quản lý có thẩm quyền có thể bổ sung giờ đã xác minh sau đó với nhật ký hiệu chỉnh.
 - Sửa giờ yêu cầu đồng thời `schedule_version` (mã phiên bản lịch) và `revision` (phiên bản chấm công). API trả HTTP 409 khi dữ liệu đã đổi và giao diện yêu cầu xem lại chi tiết mới trước khi lưu. Dữ liệu có giờ ra trước giờ vào, hoặc giờ ra thiếu giờ vào, cần đối soát và không được tính là hoàn tất.
+
+### Phase 4B.2 — Đối soát giờ thực tế trùng nhau
+
+- Hai lượt đã ghi đủ giờ vào/ra của cùng nhân viên có xung đột nếu phần giao của hai khoảng thời gian có độ dài dương. Hai khoảng chỉ chạm đầu mút hoặc có độ dài bằng không không tạo xung đột.
+- Hệ thống đối chiếu giờ thực tế trên mọi ngày, ca và cửa hàng trước khi giới hạn dữ liệu hiển thị theo ngày, bộ lọc, trang hoặc quyền người xem. Bản ghi cũ chưa liên kết lịch vẫn có thể làm phát sinh xung đột, nhưng không được liệt kê riêng hoặc dùng làm đầu vào lương.
+- Mọi lượt trong xung đột có trạng thái `requires_reconciliation` và lý do `overlapping_intervals`. API giữ nguyên giờ vào/ra của lượt người dùng được phép xem, để trống thời lượng dùng để tổng hợp và chỉ trả lý do chung. Danh sách hoàn tất và dashboard loại các lượt này.
+- Người có quyền xác minh và hiệu chỉnh thời gian bằng luồng chấm công có audit. Trạng thái và tư cách đầu vào lương được đánh giá lại khi đọc dữ liệu mới. Lượt đã hết xung đột trở lại danh sách hoàn tất nếu đáp ứng các điều kiện còn lại.

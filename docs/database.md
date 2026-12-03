@@ -328,3 +328,9 @@ Migration `2026_12_03_000003_add_attendance_schedule_version` bổ sung bộ đ�
 Sao lưu cơ sở dữ liệu và xác minh khả năng khôi phục trước khi rollback. Rollback migration snapshot 4B giữ các cột giờ vào/ra gốc nhưng xóa snapshot ca, số giây thực tế và phiên bản bản ghi. Rollback 4B.1 xóa bộ đếm phiên bản lịch. Khi chạy lại migration, các cột này không tự khôi phục nội dung trước rollback. Đối chiếu bản sao lưu và nhật ký để phục hồi metadata đã xác minh trước khi dùng dữ liệu làm đầu vào lương. Tải lại mọi hộp thoại hiệu chỉnh đã mở trong thời gian triển khai.
 
 Giữ nguyên các hàng cũ không liên kết lịch để đối soát thủ công. Không suy đoán lịch, cửa hàng hoặc mốc giờ thiếu. Migration snapshot dừng trước khi thay đổi schema nếu có nhiều hàng cùng liên kết với một lịch. Đối soát và xử lý bản ghi trùng theo hồ sơ gốc trước khi chạy lại migration.
+
+### Phase 4B.2 — Điều kiện dữ liệu chấm công dùng cho Phase 5
+
+Quy tắc dùng chung tại `AttendanceClock::applyPayrollEligibility(Attendance::query())` yêu cầu bản ghi gắn với lịch chưa hủy và khớp nhân viên, ca; có cặp giờ vào/ra hợp lệ; và không giao dương với khoảng thực tế đã đóng của cùng nhân viên. Predicate `AttendanceClock::overlappingIntervals()` được dùng cho cả phân loại chi tiết, bộ lọc và tổng số hoàn tất. Các bộ lọc ngày, cửa hàng và phân quyền chỉ giới hạn hàng trả về; predicate đối chiếu vẫn xét mọi khoảng thực tế có liên quan.
+
+Dùng query đủ điều kiện thay vì cộng trực tiếp `attendances.actual_work_seconds` hoặc lọc theo cột `attendances.status` đã lưu. API trả `payroll_eligible: false` và `actual_work_seconds: null` cho lượt trùng; timestamp gốc được giữ để đối soát. Migration `2026_12_03_000004_index_attendance_intervals` chỉ thêm index trên nhân viên, giờ ra và giờ vào. Không backfill, gộp hoặc sửa các bản ghi cũ.

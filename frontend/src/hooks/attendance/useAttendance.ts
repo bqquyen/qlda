@@ -20,6 +20,8 @@ export interface Attendance {
   late_minutes: number | null;
   early_leave_minutes: number | null;
   status: AttendanceStatus;
+  reconciliation_reason: 'invalid_timestamps' | 'overlapping_intervals' | null;
+  payroll_eligible: boolean;
   schedule_version: string;
   revision: number;
 }

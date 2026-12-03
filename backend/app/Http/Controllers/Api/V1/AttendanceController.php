@@ -25,7 +25,9 @@ class AttendanceController extends BaseController
     private function relations(): array
     {
         return [
-            'attendance', 'shift',
+            'attendance' => fn ($query) => $query->select('attendances.*')
+                ->selectSub($this->clock->overlappingIntervals()->limit(1), 'has_actual_overlap'),
+            'shift',
             'store' => fn ($query) => $query->withTrashed()->select(['id', 'name', 'is_active', 'deleted_at']),
             'employee' => fn ($query) => $query->withTrashed()->select(['id', 'user_id', 'store_id', 'employee_code', 'is_active', 'deleted_at']),
             'employee.user' => fn ($query) => $query->withTrashed()->select(['id', 'name']),

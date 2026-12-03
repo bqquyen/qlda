@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: A Choén HRM Attendance API
-  version: '4B.1'
+  version: '4B.2'
   description: API chấm công dùng phiên đăng nhập Sanctum. Gửi X-XSRF-TOKEN khi ghi dữ liệu.
 servers:
   - url: /api
@@ -14,7 +14,7 @@ paths:
     get:
       tags: [Attendance]
       summary: Lịch sử và các ca chưa chấm công
-      description: ADMIN xem toàn bộ, MANAGER xem cửa hàng ghi trên lịch, EMPLOYEE xem lịch của mình. Mặc định 30 ngày tính theo múi giờ Việt Nam.
+      description: ADMIN xem toàn bộ, MANAGER xem cửa hàng ghi trên lịch, EMPLOYEE xem lịch của mình. Mặc định 30 ngày tính theo múi giờ Việt Nam. Xung đột được xác định trên toàn bộ giờ thực tế của cùng nhân viên trước khi giới hạn kết quả trả về.
       parameters:
         - {name: start_date, in: query, schema: {type: string, format: date}}
         - {name: end_date, in: query, schema: {type: string, format: date}}
@@ -210,7 +210,16 @@ components:
         scheduled_work_seconds: {type: integer}
         check_in_at: {type: [string, 'null'], format: date-time}
         check_out_at: {type: [string, 'null'], format: date-time}
-        actual_work_seconds: {type: [integer, 'null']}
+        actual_work_seconds:
+          type: [integer, 'null']
+          description: Thời lượng thực tế của bản ghi đủ điều kiện. Để trống khi còn phải đối soát.
+        payroll_eligible:
+          type: boolean
+          description: Lịch hợp lệ, đủ giờ vào/ra theo thứ tự và không trùng lượt chấm công khác.
+        reconciliation_reason:
+          type: [string, 'null']
+          enum: [invalid_timestamps, overlapping_intervals, null]
+          description: Lý do đối soát của lượt hiện tại. Không chứa thông tin về lượt xung đột.
         late_minutes: {type: [integer, 'null']}
         early_leave_minutes: {type: [integer, 'null']}
         status: {$ref: '#/components/schemas/AttendanceStatus'}
