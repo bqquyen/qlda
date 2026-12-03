@@ -72,7 +72,11 @@ class AttendanceClock
             return 'invalid_timestamps';
         }
 
-        return $record?->has_actual_overlap ? 'overlapping_intervals' : null;
+        return match (true) {
+            (bool) $record?->has_actual_overlap => 'overlapping_intervals',
+            (bool) $record?->has_approved_leave_overlap => 'approved_leave_overlap',
+            default => null,
+        };
     }
 
     /**
@@ -90,12 +94,42 @@ class AttendanceClock
             ->whereColumn('conflicting_attendance.check_out_at', '>', 'attendances.check_in_at');
     }
 
+    /**
+     * Business dates use Asia/Ho_Chi_Minh (UTC+07:00). Use database date
+     * arithmetic so MySQL installations need no time zone tables.
+     */
+    public function overlappingApprovedLeave(?CarbonImmutable $in = null, ?CarbonImmutable $out = null): QueryBuilder
+    {
+        $query = DB::table('leave_requests')->selectRaw('1')
+            ->where('leave_requests.status', 'approved')->whereNull('leave_requests.deleted_at');
+        $sqlite = $query->getConnection()->getDriverName() === 'sqlite';
+        $start = $sqlite ? "datetime(leave_requests.start_date, '-7 hours')"
+            : 'TIMESTAMPADD(HOUR, -7, leave_requests.start_date)';
+        $end = $sqlite ? "datetime(leave_requests.end_date, '+17 hours')"
+            : 'TIMESTAMPADD(HOUR, 17, leave_requests.end_date)';
+
+        if ($in === null) {
+            return $query->whereColumn('leave_requests.employee_id', 'attendances.employee_id')
+                ->whereColumn('attendances.check_in_at', '<', 'attendances.check_out_at')
+                ->whereRaw("attendances.check_in_at < $end AND attendances.check_out_at > $start");
+        }
+
+        $inUtc = $in->utc()->toDateTimeString();
+        $query->whereRaw("? < $end", [$inUtc]);
+        if ($out === null) {
+            return $query->whereRaw("? >= $start", [$inUtc]);
+        }
+
+        return $query->whereRaw("? < ? AND ? > $start", [$inUtc, $out->utc()->toDateTimeString(), $out->utc()->toDateTimeString()]);
+    }
+
     /** Apply to attendance queries using the unaliased attendances table. */
     public function applyPayrollEligibility(Builder $query): Builder
     {
         return $query->whereNotNull('attendances.check_in_at')
             ->whereColumn('attendances.check_out_at', '>=', 'attendances.check_in_at')
             ->whereNotExists($this->overlappingIntervals())
+            ->whereNotExists($this->overlappingApprovedLeave())
             ->whereExists(DB::table('work_schedules as eligible_schedule')->selectRaw('1')
                 ->whereColumn('eligible_schedule.id', 'attendances.work_schedule_id')
                 ->whereColumn('eligible_schedule.employee_id', 'attendances.employee_id')
@@ -149,7 +183,8 @@ class AttendanceClock
             $query->whereNotNull('attendances.check_out_at')->where(fn (Builder $builder) => $builder
                 ->whereNull('attendances.check_in_at')
                 ->orWhereColumn('attendances.check_out_at', '<', 'attendances.check_in_at')
-                ->orWhereExists($this->overlappingIntervals()));
+                ->orWhereExists($this->overlappingIntervals())
+                ->orWhereExists($this->overlappingApprovedLeave()));
 
             return;
         }

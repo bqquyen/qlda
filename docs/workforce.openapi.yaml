@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: A Choén HRM Workforce Requests
-  version: '4C'
+  version: '4C.1'
   description: API dùng phiên Sanctum và X-XSRF-TOKEN cho thao tác ghi.
 servers:
   - url: /api
@@ -58,6 +58,7 @@ paths:
       - {$ref: '#/components/parameters/Id'}
     patch:
       summary: Duyệt, từ chối hoặc hủy yêu cầu nghỉ
+      description: Duyệt kiểm tra giao với giờ thực tế đã ghi. Khoảng nghỉ tính từ 00 giờ ngày bắt đầu đến trước 00 giờ ngày sau ngày kết thúc tại Việt Nam. Nếu lần chấm công ra hợp lệ sau đó kéo dài vào kỳ nghỉ, giờ ra vẫn được ghi và cần đối soát.
       requestBody:
         $ref: '#/components/requestBodies/Decision'
       responses:
@@ -82,6 +83,7 @@ paths:
         '200': {$ref: '#/components/responses/List'}
     post:
       summary: Nhân viên đề nghị đổi hai lịch cùng cửa hàng
+      description: Hai lịch có cùng ngày và cùng mã ca không được đổi. Quy tắc được kiểm tra lại khi duyệt.
       requestBody:
         required: true
         content:

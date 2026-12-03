@@ -207,6 +207,9 @@ class WorkforceRequests
             ->whereDate('start_date', '<=', $end)->whereDate('end_date', '>=', $start)->get()->groupBy('employee_id');
 
         return $candidates->filter(function (WorkSchedule $candidate) use ($source, $schedules, $leave) {
+            if ($source->shift_id === $candidate->shift_id && $source->work_date->eq($candidate->work_date)) {
+                return false;
+            }
             try {
                 foreach ([[$source, $candidate], [$candidate, $source]] as [$owned, $target]) {
                     $employee = $owned->employee_id;
@@ -247,9 +250,15 @@ class WorkforceRequests
         $from = $start->utc()->toDateTimeString();
         $until = $end->utc()->toDateTimeString();
         $conflict = Attendance::where('employee_id', $record->employee_id)->where(fn ($q) => $q
-            ->where(fn ($in) => $in->where('check_in_at', '>=', $from)->where('check_in_at', '<', $until))
-            ->orWhere(fn ($out) => $out->where('check_out_at', '>', $from)->where('check_out_at', '<=', $until))
-            ->orWhere(fn ($spanning) => $spanning->where('check_in_at', '<', $from)->where('check_out_at', '>', $until)))
+            ->where(fn ($interval) => $interval->whereColumn('check_in_at', '<', 'check_out_at')
+                ->where('check_in_at', '<', $until)->where('check_out_at', '>', $from))
+            ->orWhere(fn ($open) => $open->whereNull('check_out_at')
+                ->where('check_in_at', '>=', $from)->where('check_in_at', '<', $until))
+            ->orWhere(fn ($invalid) => $invalid
+                ->where(fn ($timestamps) => $timestamps->whereNull('check_in_at')->orWhereColumn('check_out_at', '<', 'check_in_at'))
+                ->where(fn ($point) => $point
+                    ->where(fn ($in) => $in->where('check_in_at', '>=', $from)->where('check_in_at', '<', $until))
+                    ->orWhere(fn ($out) => $out->where('check_out_at', '>', $from)->where('check_out_at', '<=', $until)))))
             ->lockForUpdate()->first();
         if ($conflict) {
             $this->invalid('Có dữ liệu chấm công thực tế trong kỳ nghỉ cần đối soát.');
@@ -330,6 +339,9 @@ class WorkforceRequests
         [$first, $second] = $pair;
         if ($first->employee_id === $second->employee_id || $first->store_id !== $second->store_id) {
             $this->invalid('Chỉ đổi ca với một nhân viên khác cùng cửa hàng.');
+        }
+        if ($first->shift_id === $second->shift_id && $first->work_date->eq($second->work_date)) {
+            $this->invalid('Hai lịch có cùng ngày và ca làm, không cần đổi ca.');
         }
         AssignmentReferences::lockStore($first->store_id);
         foreach ([[$first, $second], [$second, $first]] as [$owned, $target]) {

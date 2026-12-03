@@ -41,8 +41,10 @@ export function PersonalAttendance() {
   function confirm() {
     if (!confirmation || punch.isPending) return;
     punch.mutate(confirmation, {
-      onSuccess: () => {
-        setNotice(actions[confirmation.action] + ' thành công.');
+      onSuccess: ({ data }) => {
+        setNotice(data.data.reconciliation_reason === 'approved_leave_overlap'
+          ? 'Đã ghi nhận giờ ra. Lượt chấm công cần đối soát vì trùng thời gian nghỉ phép đã duyệt.'
+          : actions[confirmation.action] + ' thành công.');
         setConfirmation(null);
       },
     });

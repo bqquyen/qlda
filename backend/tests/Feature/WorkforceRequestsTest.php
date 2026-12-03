@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Attendance;
+use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Models\LeaveRequest;
 use App\Models\Position;
@@ -11,6 +12,7 @@ use App\Models\Shift;
 use App\Models\Store;
 use App\Models\User;
 use App\Models\WorkSchedule;
+use App\Services\AttendanceClock;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -245,6 +247,136 @@ class WorkforceRequestsTest extends TestCase
         $this->getJson($url)->assertOk()->assertJsonPath('data.candidates.0.id', $candidate->id);
         $this->slot($this->employee, '2026-12-08');
         $this->getJson($url)->assertOk()->assertJsonCount(0, 'data.candidates');
+    }
+
+    public function test_early_check_in_and_leave_approval_in_both_orders(): void
+    {
+        config(['attendance.check_in_lead_minutes' => 30]);
+        foreach ([true, false] as $approvalFirst) {
+            $employee = $this->person('employee', $this->store);
+            $schedule = $this->slot($employee, '2026-12-07', '00:10:00', '08:00:00');
+            $this->travelTo(now()->parse('2026-12-06T23:50:00+07:00'));
+            $id = $this->actingAs($employee)->postJson('/api/leave-requests', $this->leavePayload('2026-12-06', '2026-12-06'))->assertCreated()->json('data.id');
+            $punch = "/api/attendances/schedules/$schedule->id/check-in";
+            if ($approvalFirst) {
+                $this->actingAs($this->admin)->decision('leave-requests', $id, 'approve')->assertOk();
+                $this->actingAs($employee)->postJson($punch)->assertUnprocessable()
+                    ->assertJsonPath('errors.schedule.0', 'Giờ chấm công trùng với thời gian nghỉ phép đã duyệt.');
+                $this->assertDatabaseMissing('attendances', ['work_schedule_id' => $schedule->id]);
+                self::assertSame('scheduled', $schedule->refresh()->status);
+                $this->travelTo(now()->parse('2026-12-07T00:00:00+07:00'));
+                $this->postJson($punch)->assertOk();
+            } else {
+                $this->postJson($punch)->assertOk();
+                $this->actingAs($this->admin)->decision('leave-requests', $id, 'approve')->assertUnprocessable();
+            }
+            $this->assertDatabaseHas('leave_requests', ['id' => $id, 'status' => $approvalFirst ? 'approved' : 'pending']);
+            $this->assertDatabaseHas('attendances', ['work_schedule_id' => $schedule->id,
+                'check_in_at' => $approvalFirst ? '2026-12-06 17:00:00' : '2026-12-06 16:50:00']);
+            self::assertSame($approvalFirst ? 1 : 0, AuditLog::where('action', 'leave_requests.approved')->where('record_id', $id)->count());
+        }
+    }
+
+    public function test_late_checkout_is_preserved_and_requires_reconciliation_if_leave_won(): void
+    {
+        config(['attendance.check_out_grace_minutes' => 360]);
+        foreach (['approval first', 'checkout first', 'endpoint'] as $order) {
+            $employee = $this->person('employee', $this->store);
+            $schedule = $this->slot($employee, '2026-12-05', '16:00:00', '00:00:00');
+            $path = "/api/attendances/schedules/$schedule->id";
+            $this->travelTo(now()->parse('2026-12-05T16:00:00+07:00'));
+            $id = $this->actingAs($employee)->postJson('/api/leave-requests', $this->leavePayload('2026-12-06', '2026-12-06'))->assertCreated()->json('data.id');
+            $this->postJson($path.'/check-in')->assertOk();
+            if ($order !== 'checkout first') {
+                $this->actingAs($this->admin)->decision('leave-requests', $id, 'approve')->assertOk();
+            }
+            $this->travelTo(now()->parse($order === 'endpoint' ? '2026-12-06T00:00:00+07:00' : '2026-12-06T00:15:00+07:00'));
+            $conflict = $order === 'approval first';
+            $this->actingAs($employee)->postJson($path.'/check-out')->assertOk()
+                ->assertJsonPath('data.payroll_eligible', ! $conflict)
+                ->assertJsonPath('data.reconciliation_reason', $conflict ? 'approved_leave_overlap' : null);
+            if ($order === 'checkout first') {
+                $this->actingAs($this->admin)->decision('leave-requests', $id, 'approve')->assertUnprocessable();
+            }
+            self::assertSame('completed', $schedule->refresh()->status);
+            $this->assertDatabaseHas('attendances', ['work_schedule_id' => $schedule->id,
+                'check_out_at' => $order === 'endpoint' ? '2026-12-05 17:00:00' : '2026-12-05 17:15:00']);
+            $this->assertDatabaseHas('leave_requests', ['id' => $id, 'status' => $order === 'checkout first' ? 'pending' : 'approved']);
+            self::assertSame(! $conflict, app(AttendanceClock::class)->applyPayrollEligibility(Attendance::where('work_schedule_id', $schedule->id))->exists());
+        }
+    }
+
+    public function test_legacy_leave_conflict_is_scoped_and_only_a_valid_audited_correction_restores_eligibility(): void
+    {
+        $hidden = Store::factory()->create(['name' => 'Private leave store']);
+        $schedule = $this->slot($this->employee, '2026-12-05', '22:00:00', '00:00:00');
+        $schedule->update(['status' => 'completed']);
+        $record = Attendance::factory()->for($schedule)->for($schedule->employee)->for($schedule->shift)->create([
+            'check_in_at' => '2026-12-05 15:00:00', 'check_out_at' => '2026-12-05 17:15:00',
+            'status' => 'completed', 'actual_work_seconds' => 8100,
+        ]);
+        $leave = LeaveRequest::factory()->for($schedule->employee)->for($hidden)->create([
+            'start_date' => '2026-12-06', 'end_date' => '2026-12-08', 'status' => 'approved', 'reason' => 'Private leave reason',
+        ]);
+        $this->travelTo(now()->parse('2026-12-09T09:00:00+07:00'));
+        $base = '/api/attendances?start_date=2026-12-05&end_date=2026-12-05';
+        $this->actingAs($this->manager)->getJson($base.'&status=requires_reconciliation')->assertOk()
+            ->assertJsonPath('data.0.reconciliation_reason', 'approved_leave_overlap')->assertJsonPath('data.0.actual_work_seconds', null)
+            ->assertJsonPath('data.0.payroll_eligible', false)->assertDontSee('Private leave');
+        $this->getJson("/api/leave-requests/$leave->id")->assertForbidden();
+        $this->getJson($base.'&status=completed')->assertOk()->assertJsonPath('meta.total', 0);
+        $this->getJson('/api/dashboard?date=2026-12-05')->assertOk()->assertJsonPath('data.attendance_completed', 0);
+        $this->actingAs($this->employee)->getJson($base)->assertOk()->assertJsonPath('data.0.status', 'requires_reconciliation');
+        $path = "/api/attendances/schedules/$schedule->id";
+        $detail = $this->actingAs($this->admin)->getJson($path)->assertOk()->json('data.attendance');
+        $correction = [
+            'schedule_version' => $detail['schedule_version'], 'revision' => $detail['revision'],
+            'check_in_at' => '2026-12-05T22:00:00+07:00', 'reason' => 'Đối chiếu sổ giao ca',
+        ];
+        $this->patchJson($path.'/correction', $correction + ['check_out_at' => '2026-12-06T00:10:00+07:00'])->assertUnprocessable();
+        $this->assertDatabaseCount('audit_logs', 0);
+        $updated = $this->patchJson($path.'/correction', $correction + ['check_out_at' => '2026-12-06T00:00:00+07:00'])
+            ->assertOk()->assertJsonPath('data.payroll_eligible', true)->assertJsonPath('data.actual_work_seconds', 7200)->json('data');
+        $this->patchJson($path.'/correction', array_replace($correction, ['revision' => $updated['revision'],
+            'schedule_version' => $updated['schedule_version'], 'check_out_at' => '2026-12-06T00:01:00+07:00']))->assertUnprocessable();
+        $this->assertDatabaseHas('audit_logs', ['action' => 'attendance.corrected', 'record_id' => $record->id]);
+        $this->assertDatabaseCount('audit_logs', 1);
+        self::assertSame('approved', $leave->refresh()->status);
+        $this->getJson('/api/dashboard?date=2026-12-05')->assertOk()->assertJsonPath('data.attendance_completed', 1);
+    }
+
+    public function test_only_approved_leave_blocks_punches_during_multiday_leave(): void
+    {
+        foreach (['pending', 'rejected', 'cancelled', 'approved'] as $status) {
+            $employee = $this->person('employee', $this->store);
+            $schedule = $this->slot($employee, '2026-12-07', '22:00:00', '06:00:00');
+            LeaveRequest::factory()->for($employee->employee)->create([
+                'status' => $status, 'start_date' => '2026-12-06', 'end_date' => '2026-12-08',
+            ]);
+            $this->travelTo(now()->parse('2026-12-07T22:00:00+07:00'));
+            $this->actingAs($employee)->postJson("/api/attendances/schedules/$schedule->id/check-in")
+                ->assertStatus($status === 'approved' ? 422 : 200);
+        }
+    }
+
+    public function test_identical_exchange_is_rejected_and_distinct_same_day_slots_can_swap(): void
+    {
+        $left = $this->slot($this->employee, '2026-12-07');
+        $right = $this->slot($this->colleague, '2026-12-07', '10:00:00', '18:00:00');
+        $distinct = $right->shift_id;
+        $right->update(['shift_id' => $left->shift_id]);
+        $this->actingAs($this->employee)->postJson('/api/shift-exchange-requests', $this->exchangePayload($left, $right))->assertUnprocessable();
+        $this->assertDatabaseCount('shift_exchange_requests', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+        $right->update(['shift_id' => $distinct]);
+        $id = $this->createExchange($left, $right);
+        $this->actingAs($this->colleague)->decision('shift-exchange-requests', $id, 'accept')->assertOk();
+        $this->actingAs($this->admin)->decision('shift-exchange-requests', $id, 'approve')->assertOk();
+        self::assertSame($left->shift_id, $right->refresh()->shift_id);
+        self::assertSame($distinct, $left->refresh()->shift_id);
+        self::assertSame('2026-12-07', $left->work_date->toDateString());
+        self::assertSame('2026-12-07', $right->work_date->toDateString());
+        $this->assertDatabaseHas('audit_logs', ['action' => 'shift_exchange_requests.approved', 'record_id' => $id]);
     }
 
     protected function person(string $slug, ?Store $store = null): User

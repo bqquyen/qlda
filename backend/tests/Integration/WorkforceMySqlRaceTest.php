@@ -121,6 +121,93 @@ class WorkforceMySqlRaceTest extends TestCase
                 self::assertSame('accepted', $clone->refresh()->status);
             }
         }
+
+        foreach (['early check-in', 'late checkout', 'correction', 'schedule move'] as $case) {
+            foreach ([true, false] as $approvalFirst) {
+                $employee = $person();
+                $boundaryShift = $shift->replicate()->fill([
+                    'code' => 'WFB'.uniqid(),
+                    'start_time' => $case === 'early check-in' ? '00:10:00' : '16:00:00',
+                    'end_time' => $case === 'early check-in' ? '08:00:00' : '00:00:00',
+                ]);
+                $boundaryShift->save();
+                $schedule = WorkSchedule::factory()->for($employee)->for($store)->for($boundaryShift)->create([
+                    'work_date' => $case === 'early check-in' ? '2026-12-07' : '2026-12-05',
+                ]);
+                $attendanceUrl = "/api/attendances/schedules/$schedule->id";
+                $this->travelTo(now()->parse('2026-12-05T16:00:00+07:00'));
+                $id = $this->actingAs($employee->user)->postJson('/api/leave-requests', [
+                    'start_date' => '2026-12-06', 'end_date' => '2026-12-06', 'leave_type' => 'personal', 'reason' => 'Kiểm thử',
+                ])->assertCreated()->json('data.id');
+                if ($case === 'late checkout') {
+                    $this->postJson("$attendanceUrl/check-in")->assertOk();
+                }
+                $this->travelTo(now()->parse($case === 'early check-in' ? '2026-12-06T23:50:00+07:00' : '2026-12-06T00:15:00+07:00'));
+                $url = "/api/leave-requests/$id";
+                $version = $this->actingAs($admin)->getJson($url)->assertOk()->json('data.version');
+                $attendance = $this->getJson($attendanceUrl)->assertOk()->json('data.attendance');
+                $approval = fn () => $this->requestAs($admin->id, 'PATCH', "$url/decision", ['action' => 'approve', 'version' => $version, 'reason' => 'Kiểm thử']);
+                $other = match ($case) {
+                    'early check-in' => fn () => $this->requestAs($employee->user_id, 'POST', "$attendanceUrl/check-in"),
+                    'late checkout' => fn () => $this->requestAs($employee->user_id, 'POST', "$attendanceUrl/check-out"),
+                    'correction' => fn () => $this->requestAs($admin->id, 'PATCH', "$attendanceUrl/correction", [
+                        'schedule_version' => $attendance['schedule_version'], 'revision' => $attendance['revision'],
+                        'check_in_at' => '2026-12-05T16:00:00+07:00', 'check_out_at' => '2026-12-06T00:15:00+07:00', 'reason' => 'Kiểm thử',
+                    ]),
+                    'schedule move' => fn () => $this->requestAs($admin->id, 'PUT', "/api/work-schedules/$schedule->id", ['work_date' => '2026-12-06']),
+                };
+                $secondCode = $approvalFirst && $case === 'late checkout' ? 200
+                    : (! $approvalFirst && $case === 'schedule move' ? 409 : 422);
+                $this->race($case, $approvalFirst ? $approval : $other, $approvalFirst ? $other : $approval, 200, $secondCode);
+                self::assertSame($approvalFirst ? 'approved' : 'pending', LeaveRequest::findOrFail($id)->status);
+                self::assertSame($approvalFirst ? 1 : 0, AuditLog::where('record_id', $id)->where('action', 'leave_requests.approved')->count());
+                $record = $schedule->refresh()->attendance;
+                $persisted = $case === 'late checkout' || (! $approvalFirst && $case !== 'schedule move');
+                $completed = $case === 'late checkout' || (! $approvalFirst && $case === 'correction');
+                self::assertSame($persisted, $record !== null);
+                self::assertSame($completed ? 'completed' : ($persisted ? 'in_progress' : 'scheduled'), $schedule->status);
+                if ($completed) {
+                    self::assertSame('2026-12-05 17:15:00', $record->check_out_at->toDateTimeString());
+                    self::assertSame(! $approvalFirst, app(\App\Services\AttendanceClock::class)
+                        ->applyPayrollEligibility(Attendance::whereKey($record->id))->exists());
+                }
+                if ($case === 'correction' && $record) {
+                    self::assertSame(1, AuditLog::where('record_id', $record->id)->where('action', 'attendance.corrected')->count());
+                }
+                if ($case === 'schedule move') {
+                    self::assertSame($approvalFirst ? '2026-12-05' : '2026-12-06', $schedule->work_date->toDateString());
+                }
+            }
+        }
+
+        $shared = $person();
+        $colleagueOne = $person();
+        $colleagueTwo = $person();
+        $this->travelTo(now()->parse('2026-12-03T09:00:00+07:00'));
+        $url = '/api/shift-exchange-requests';
+        $exchanges = [];
+        foreach ([[$colleagueOne, '2026-12-07', '2026-12-08'], [$colleagueTwo, '2026-12-14', '2026-12-15']] as [$peer, $from, $to]) {
+            $left = $slot($shared, $from);
+            $right = $slot($peer, $to);
+            $id = $this->actingAs($shared->user)->postJson($url, [
+                'work_schedule_id' => $left->id, 'target_schedule_id' => $right->id, 'reason' => 'Kiểm thử',
+            ])->assertCreated()->json('data.id');
+            $version = $this->actingAs($peer->user)->getJson("$url/$id")->assertOk()->json('data.version');
+            $this->patchJson("$url/$id/decision", ['action' => 'accept', 'version' => $version])->assertOk();
+            $version = $this->actingAs($admin)->getJson("$url/$id")->assertOk()->json('data.version');
+            $exchanges[] = [$id, $left, $right, $from, $to, $version];
+        }
+        $approve = fn ($entry) => $this->requestAs($admin->id, 'PATCH', "$url/{$entry[0]}/decision", [
+            'action' => 'approve', 'version' => $entry[5], 'reason' => 'Kiểm thử',
+        ]);
+        $this->race('two exchanges with one employee and disjoint schedules', fn () => $approve($exchanges[0]), fn () => $approve($exchanges[1]), 200, 200);
+        foreach ($exchanges as [$id, $left, $right, $from, $to]) {
+            self::assertSame('approved', ShiftExchangeRequest::findOrFail($id)->status);
+            self::assertSame($to, $left->refresh()->work_date->toDateString());
+            self::assertSame($from, $right->refresh()->work_date->toDateString());
+            self::assertFalse(Attendance::whereIn('work_schedule_id', [$left->id, $right->id])->exists());
+            self::assertSame(1, AuditLog::where('record_id', $id)->where('action', 'shift_exchange_requests.approved')->count());
+        }
     }
 
     private function requestAs(int $user, string $method, string $url, array $data = []): int

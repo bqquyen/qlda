@@ -20,7 +20,7 @@ export interface Attendance {
   late_minutes: number | null;
   early_leave_minutes: number | null;
   status: AttendanceStatus;
-  reconciliation_reason: 'invalid_timestamps' | 'overlapping_intervals' | null;
+  reconciliation_reason: 'invalid_timestamps' | 'overlapping_intervals' | 'approved_leave_overlap' | null;
   payroll_eligible: boolean;
   schedule_version: string;
   revision: number;
@@ -98,7 +98,7 @@ export function useAttendanceActions() {
 
   const punch = useMutation({
     mutationFn: ({ id, action }: { id: number; action: 'check-in' | 'check-out' }) =>
-      api.post(root + '/schedules/' + id + '/' + action),
+      api.post<{ data: Attendance }>(root + '/schedules/' + id + '/' + action),
     onSuccess: refresh,
     onError: () => client.invalidateQueries({ queryKey: ['attendance'] }),
   });

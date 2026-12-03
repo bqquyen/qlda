@@ -40,6 +40,9 @@ export function Status({ row }: { row: Attendance }) {
   return (
     <div className="space-y-1">
       <Badge variant={variant}>{statusLabels[status]}</Badge>
+      {row.reconciliation_reason === 'approved_leave_overlap' && (
+        <p className="text-xs text-muted-foreground">Giờ chấm công thực tế trùng với thời gian nghỉ phép đã duyệt.</p>
+      )}
       {row.reconciliation_reason === 'overlapping_intervals' && (
         <p className="text-xs text-muted-foreground">Giờ chấm công thực tế trùng với một lượt chấm công khác.</p>
       )}

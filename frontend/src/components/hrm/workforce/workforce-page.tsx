@@ -17,6 +17,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Pagination } from '@/components/ui/pagination';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { refreshWorkforce } from './refresh-workforce';
 
 const leaveTypes: Record<string, string> = { annual: 'Nghỉ năm', sick: 'Nghỉ ốm', personal: 'Việc riêng', unpaid: 'Không lương', other: 'Khác' };
 const statuses: Record<string, string> = {
@@ -137,14 +138,6 @@ function Requests({ leave, employee }: { leave: boolean; employee: boolean }) {
   );
 }
 
-async function refresh(client: ReturnType<typeof useQueryClient>) {
-  await Promise.all([
-    ...['schedules', 'dashboard', 'attendance'].map(key => client.invalidateQueries({ queryKey: [key] })),
-    client.invalidateQueries({ queryKey: ['workforce'], predicate: query => query.queryKey[2] !== 'options' }),
-    client.invalidateQueries({ queryKey: ['workforce', '/api/shift-exchange-requests', 'options'], refetchType: 'none' }),
-  ]);
-}
-
 const reasonSchema = z.object({ reason: z.string().trim().min(1, 'Vui lòng nhập lý do.').max(500, 'Lý do tối đa 500 ký tự.') });
 
 function CreateForm({ path, leave, saved }: { path: string; leave: boolean; saved: () => void }) {
@@ -158,7 +151,7 @@ function CreateForm({ path, leave, saved }: { path: string; leave: boolean; save
     retry: (count, error) => !(isAxiosError(error) && error.response?.status === 422) && count < 2,
     queryFn: async () => (await api.get<{ data: { personal: Slot[]; candidates: Slot[]; page: number; last_page: number } }>(path + '/options', { params: { page: candidatePage, source_schedule_id: source || undefined } })).data.data,
   });
-  const create = useMutation({ mutationFn: (data: Record<string, string>) => api.post(path, data), onSuccess: async () => { await refresh(client); saved(); } });
+  const create = useMutation({ mutationFn: (data: Record<string, string>) => api.post(path, data), onSuccess: async () => { await refreshWorkforce(client); saved(); } });
   const available = leave || !!(source && !options.isPlaceholderData && options.data?.candidates.length);
   const slotLabel = (slot: Slot) => `${dateLabel(slot.work_date)} · ${slot.shift_name} · ${slot.start_time.slice(0,5)}–${slot.end_time.slice(0,5)}`;
 
@@ -246,8 +239,12 @@ function DecisionForm({ allowed, path, id, version, done, conflict }: {
   const [stale, setStale] = useState(false);
   const client = useQueryClient();
   const mutation = useMutation({
-    mutationFn: (reason: string) => api.patch(path + '/' + id + '/decision', { action, version, reason: reason.trim() || null }),
-    onSuccess: async () => { await refresh(client); done(); },
+    mutationFn: (reason: string) => api.patch<{ data: Detail }>(path + '/' + id + '/decision', { action, version, reason: reason.trim() || null }),
+    onSuccess: async ({ data }) => {
+      const affected = action === 'approve' ? data.data.schedule_history.after ?? [] : [];
+      await refreshWorkforce(client, affected.map(schedule => schedule.id));
+      done();
+    },
     onError: error => {
       if (isAxiosError(error) && error.response?.status === 409) {
         setStale(true);

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: A Choén HRM Attendance API
-  version: '4B.2'
+  version: '4C.1'
   description: API chấm công dùng phiên đăng nhập Sanctum. Gửi X-XSRF-TOKEN khi ghi dữ liệu.
 servers:
   - url: /api
@@ -113,7 +113,7 @@ paths:
     post:
       tags: [Attendance]
       summary: EMPLOYEE chấm công vào ca của mình
-      description: Không gửi thân yêu cầu. Thời điểm do máy chủ ghi.
+      description: Không gửi thân yêu cầu. Chấm công vào dùng giờ máy chủ và trả 422 nếu nằm trong thời gian nghỉ phép đã duyệt.
       responses:
         '200': {$ref: '#/components/responses/Saved'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -124,7 +124,7 @@ paths:
     post:
       tags: [Attendance]
       summary: EMPLOYEE chấm công ra khỏi ca đã vào
-      description: Không gửi thân yêu cầu. Thời điểm do máy chủ ghi.
+      description: Không gửi thân yêu cầu. Lưu giờ ra thực tế nếu hợp lệ. Nếu lượt chấm công giao với kỳ nghỉ đã duyệt, trả 200 với requires_reconciliation và approved_leave_overlap.
       responses:
         '200': {$ref: '#/components/responses/Saved'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -135,6 +135,7 @@ paths:
     patch:
       tags: [Attendance]
       summary: ADMIN hoặc MANAGER xác nhận lại dữ liệu chấm công trong phạm vi
+      description: Giờ thực tế đã xác minh phải nằm ngoài kỳ nghỉ được duyệt. Hiệu chỉnh thành công có audit và không sửa yêu cầu nghỉ.
       requestBody:
         required: true
         content:
@@ -215,11 +216,11 @@ components:
           description: Thời lượng thực tế của bản ghi đủ điều kiện. Để trống khi còn phải đối soát.
         payroll_eligible:
           type: boolean
-          description: Lịch hợp lệ, đủ giờ vào/ra theo thứ tự và không trùng lượt chấm công khác.
+          description: Lịch hợp lệ, đủ giờ vào/ra theo thứ tự và không trùng lượt chấm công khác hoặc kỳ nghỉ đã duyệt.
         reconciliation_reason:
           type: [string, 'null']
-          enum: [invalid_timestamps, overlapping_intervals, null]
-          description: Lý do đối soát của lượt hiện tại. Không chứa thông tin về lượt xung đột.
+          enum: [invalid_timestamps, overlapping_intervals, approved_leave_overlap, null]
+          description: Lý do đối soát của lượt hiện tại. Không chứa thông tin chi tiết của lượt chấm công hoặc yêu cầu nghỉ gây xung đột.
         late_minutes: {type: [integer, 'null']}
         early_leave_minutes: {type: [integer, 'null']}
         status: {$ref: '#/components/schemas/AttendanceStatus'}

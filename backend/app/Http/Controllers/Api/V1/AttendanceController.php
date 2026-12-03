@@ -26,7 +26,8 @@ class AttendanceController extends BaseController
     {
         return [
             'attendance' => fn ($query) => $query->select('attendances.*')
-                ->selectSub($this->clock->overlappingIntervals()->limit(1), 'has_actual_overlap'),
+                ->selectSub($this->clock->overlappingIntervals()->limit(1), 'has_actual_overlap')
+                ->selectSub($this->clock->overlappingApprovedLeave()->limit(1), 'has_approved_leave_overlap'),
             'shift',
             'store' => fn ($query) => $query->withTrashed()->select(['id', 'name', 'is_active', 'deleted_at']),
             'employee' => fn ($query) => $query->withTrashed()->select(['id', 'user_id', 'store_id', 'employee_code', 'is_active', 'deleted_at']),

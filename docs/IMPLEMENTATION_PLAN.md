@@ -71,7 +71,7 @@ Sau khi xong Phase 2, dừng lại để người dùng kiểm tra giao diện v
 
 ## Phase 5 — Payroll and Reports
 
-- F09: Payroll (kỳ lương, tổng hợp, Draft/Confirmed/Paid)
+- F09: Payroll (kỳ lương, tổng hợp, Draft/Confirmed/Paid). Dùng điều kiện chung `AttendanceClock::applyPayrollEligibility()` trước khi tổng hợp giờ thực tế. Loại bỏ bản ghi còn cần đối soát, bao gồm khoảng giờ thực tế giao với kỳ nghỉ đã duyệt, ngay cả khi kỳ nghỉ ở cửa hàng khác hoặc ngoài kỳ truy vấn.
 - F10: Reports (biểu đồ, lọc theo khoảng thời gian)
 - Dashboard statistics (tổng số nhân viên, cửa hàng, chấm công đúng giờ...)
 

@@ -63,6 +63,9 @@ class AttendanceService
 
             $in = $checkout ? $schedule->attendance->check_in_at : $now;
             $out = $checkout ? $now : null;
+            if (! $checkout) {
+                $this->assertNoApprovedLeave($schedule, $in, $out);
+            }
             $this->assertNoOverlap($schedule, $in, $out, $now);
 
             return $this->save($schedule, $in, $out);
@@ -95,6 +98,7 @@ class AttendanceService
                 throw ValidationException::withMessages(['check_out_at' => 'Giờ ra phải từ giờ vào trở đi, nằm trong khoảng điều chỉnh và không ở tương lai.']);
             }
 
+            $this->assertNoApprovedLeave($schedule, $in, $out);
             $this->assertNoOverlap($schedule, $in, $out, $now);
             $before = $this->auditValues($schedule);
             $this->save($schedule, $in, $out);
@@ -133,6 +137,14 @@ class AttendanceService
         $schedule->setRelation('attendance', $schedule->attendance()->lockForUpdate()->first());
 
         return [$schedule, $actor];
+    }
+
+    private function assertNoApprovedLeave(WorkSchedule $schedule, CarbonImmutable $in, ?CarbonImmutable $out): void
+    {
+        if ($this->clock->overlappingApprovedLeave($in, $out)
+            ->where('leave_requests.employee_id', $schedule->employee_id)->lockForUpdate()->first()) {
+            $this->invalid('Giờ chấm công trùng với thời gian nghỉ phép đã duyệt.');
+        }
     }
 
     private function assertNoOverlap(WorkSchedule $schedule, CarbonImmutable $in, ?CarbonImmutable $out, CarbonImmutable $now): void
