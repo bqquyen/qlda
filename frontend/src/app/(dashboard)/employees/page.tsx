@@ -63,9 +63,8 @@ export default function EmployeesPage() {
       else void refetch();
       setConfirmOpen(false);
     } catch (error) {
-      const err = error as { response?: { data?: { message: string } } };
       showToast({
-        title: err.response?.data?.message || 'Xóa nhân viên thất bại',
+        title: apiError(error),
         variant: 'destructive',
       });
     }
@@ -86,6 +85,30 @@ export default function EmployeesPage() {
 
   const employees = data?.data || [];
   const meta = data?.meta || { current_page: 1, last_page: 1, per_page: 15, total: 0 };
+
+  const employeeActions = (employee: (typeof employees)[number]) => (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {(admin || employee.user?.role?.slug === 'employee') &&
+      <Button asChild size="sm" variant="outline">
+        <Link href={`/employees/${employee.id}/edit`} onNavigate={(event) => {
+          event.preventDefault();
+          openForm(employee.id);
+        }} aria-label={`Sửa ${employee.name}`}>Sửa</Link>
+      </Button>}
+      {admin &&
+      <Button
+        size="sm"
+        variant="destructive"
+        aria-label={`Xóa ${employee.name}`}
+        onClick={() => {
+          setSelectedEmployeeId(employee.id);
+          setConfirmOpen(true);
+        }}
+      >
+        Xóa
+      </Button>}
+    </div>
+  );
 
   return (
     <div className="space-y-6">
@@ -158,7 +181,25 @@ export default function EmployeesPage() {
                 }
               />
             ) : (
-              <div className="overflow-x-auto rounded-md border border-border">
+              <>
+              <ul className="divide-y rounded-md border sm:hidden">
+                {employees.map((employee) => (
+                  <li key={employee.id} className="space-y-2 p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="break-words font-semibold">{employee.name}</p>
+                        <p className="text-sm text-muted-foreground">{employee.employee_code}</p>
+                      </div>
+                      <StatusBadge isActive={employee.is_active} />
+                    </div>
+                    <p className="break-words text-sm text-muted-foreground">
+                      {[employee.position?.name, employee.store?.name].filter(Boolean).join(' · ')}
+                    </p>
+                    {employeeActions(employee)}
+                  </li>
+                ))}
+              </ul>
+              <div className="hidden overflow-x-auto rounded-md border border-border sm:block">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -175,7 +216,7 @@ export default function EmployeesPage() {
                     {employees.map((employee) => (
                       <TableRow key={employee.id} className="hover:bg-accent/50">
                         <TableCell className="font-medium">{employee.employee_code}</TableCell>
-                        <TableCell>{employee.name}</TableCell>
+                        <TableCell className="whitespace-nowrap">{employee.name}</TableCell>
                         <TableCell>{employee.email}</TableCell>
                         <TableCell>{employee.position?.name}</TableCell>
                         <TableCell>{employee.store?.name}</TableCell>
@@ -183,30 +224,14 @@ export default function EmployeesPage() {
                           <StatusBadge isActive={employee.is_active} />
                         </TableCell>
                         <TableCell className="text-right">
-                          {(admin || employee.user?.role?.slug === 'employee') &&
-                          <Button asChild size="sm" variant="outline" className="mr-2">
-                            <Link href={`/employees/${employee.id}/edit`} onNavigate={(event) => {
-                              event.preventDefault();
-                              openForm(employee.id);
-                            }}>Sửa</Link>
-                          </Button>}
-                          {admin &&
-                          <Button
-                            size="sm"
-                            variant="destructive"
-                            onClick={() => {
-                              setSelectedEmployeeId(employee.id);
-                              setConfirmOpen(true);
-                            }}
-                          >
-                            Xóa
-                          </Button>}
+                          {employeeActions(employee)}
                         </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
               </div>
+              </>
             )}
           </CardContent>
         </Card>

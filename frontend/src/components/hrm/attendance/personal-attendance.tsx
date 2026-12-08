@@ -84,9 +84,9 @@ export function PersonalAttendance() {
             {row.status === 'checked_in' && current.data.check_out_closes_at && (
               <p className="text-sm text-muted-foreground">Hạn chấm công ra {timestamp(current.data.check_out_closes_at)}.</p>
             )}
-            <div className="flex flex-wrap gap-2">
+            <div className="grid gap-2 sm:flex sm:flex-wrap">
               {(['check-in', 'check-out'] as const).map((action) => (
-                <Button key={action} type="button" className="flex-1 gap-2 sm:flex-none"
+                <Button key={action} type="button" className="min-h-11 justify-center gap-2 sm:min-h-9"
                   variant={action === 'check-in' ? 'default' : 'outline'}
                   disabled={punch.isPending || (action === 'check-in' ? !current.data.can_check_in : !current.data.can_check_out)}
                   onClick={() => { punch.reset(); setNotice(''); setConfirmation({ id: row.schedule_id, action }); }}>

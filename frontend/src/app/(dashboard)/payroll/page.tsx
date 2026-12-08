@@ -114,7 +114,7 @@ function Payroll({ role }: { role: string }) {
   });
   const refresh = async (message: string) => {
     setNotice(message);
-    await Promise.all(['payrolls', 'payroll-periods', 'reports'].map((key) => cache.invalidateQueries({ queryKey: [key] })));
+    await Promise.all(['payrolls', 'payroll-periods', 'reports', 'dashboard'].map((key) => cache.invalidateQueries({ queryKey: [key] })));
   };
   const createPeriod = useMutation({
     mutationFn: (payload: object) => api.post<{ data: Period }>('/api/payroll-periods', payload),
@@ -251,12 +251,16 @@ function Payroll({ role }: { role: string }) {
         </DialogContent>}
       </Dialog>
       <Dialog open={selected !== undefined} onOpenChange={(open) => { if (!open) setSelected(undefined); }}>
-        <DialogContent>
+        <DialogContent className={!management && detail.data ? "payslip-print" : undefined}>
           <DialogTitle>Chi tiết bảng lương</DialogTitle>
           <DialogDescription>{detail.data?.payroll_period.name ?? 'Thông tin kỳ lương'}</DialogDescription>
           {detail.isPending && <p role="status">Đang tải…</p>}
           {detail.isError && <p role="alert">{apiError(detail.error)}</p>}
           {detail.data && <SlipDetails row={detail.data} />}
+          <div className="flex flex-wrap justify-end gap-2 print:hidden">
+            {!management && detail.data && <Button variant="outline" onClick={() => window.print()}>In phiếu lương</Button>}
+            <Button variant="outline" onClick={() => setSelected(undefined)}>Đóng</Button>
+          </div>
         </DialogContent>
       </Dialog>
       <ConfirmDialog open={Boolean(change)} onOpenChange={(open) => { if (!open) setChange(undefined); }}

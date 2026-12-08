@@ -9,7 +9,7 @@ import { api, apiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
-import { Mail, Lock, Loader2, Flame } from 'lucide-react';
+import { Mail, Lock, Loader2, Flame, Eye, EyeOff } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 
 const loginSchema = z.object({
@@ -23,6 +23,7 @@ export default function LoginPage() {
   const router = useRouter();
   const { showToast } = useToast();
   const [isLoading, setIsLoading] = React.useState(false);
+  const [showPassword, setShowPassword] = React.useState(false);
   const [submitError, setSubmitError] = React.useState('');
 
   const form = useForm<LoginFormData>({
@@ -81,10 +82,15 @@ export default function LoginPage() {
                 <label htmlFor="password" className="text-sm font-medium">Mật khẩu</label>
                 <div className="relative">
                   <Lock aria-hidden="true" className="absolute left-3 top-3 size-4 text-muted-foreground" />
-                  <Input id="password" type="password" autoComplete="current-password" className="pl-10"
+                  <Input id="password" type={showPassword ? "text" : "password"} autoComplete="current-password" className="px-10"
                     aria-invalid={!!form.formState.errors.password}
                     aria-describedby={form.formState.errors.password ? 'password-error' : undefined}
                     {...form.register('password')} />
+                  <Button type="button" variant="ghost" size="icon" className="absolute inset-y-0 right-0"
+                    aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    onClick={() => setShowPassword(!showPassword)}>
+                    {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  </Button>
                 </div>
                 {form.formState.errors.password && <p id="password-error" className="text-sm text-danger">{form.formState.errors.password.message}</p>}
               </div>

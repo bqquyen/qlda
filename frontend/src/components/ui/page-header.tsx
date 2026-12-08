@@ -15,10 +15,10 @@ interface PageHeaderProps {
 
 export function PageHeader({ title, description, actionLink }: PageHeaderProps) {
   return (
-    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
       <div>
-        <h1 className="text-2xl font-bold text-foreground">{title}</h1>
-        {description && <p className="text-muted-foreground">{description}</p>}
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
+        {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
       </div>
       {actionLink && (
         <Button asChild className="gap-2 self-start md:self-auto">
@@ -33,6 +33,6 @@ export function PageHeader({ title, description, actionLink }: PageHeaderProps) 
           </Link>
         </Button>
       )}
-    </div>
+    </header>
   );
 }

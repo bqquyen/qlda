@@ -93,6 +93,7 @@ export function useAttendanceActions() {
       client.invalidateQueries({ queryKey: ['attendance'] }),
       client.invalidateQueries({ queryKey: ['schedules'] }),
       client.invalidateQueries({ queryKey: ['dashboard'] }),
+      client.invalidateQueries({ queryKey: ['reports'] }),
     ]);
   };
 

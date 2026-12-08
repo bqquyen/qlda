@@ -66,6 +66,7 @@ export function useScheduleMutations() {
     const response = await api.post('/api/work-schedules', data);
     await queryClient.invalidateQueries({ queryKey: ['schedules'] });
     await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    await queryClient.invalidateQueries({ queryKey: ['reports'] });
     return response.data;
   };
 
@@ -79,6 +80,7 @@ export function useScheduleMutations() {
     await queryClient.invalidateQueries({ queryKey: ['schedules'] });
     await queryClient.invalidateQueries({ queryKey: ['schedule', id] });
     await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    await queryClient.invalidateQueries({ queryKey: ['reports'] });
     return response.data;
   };
 
@@ -86,6 +88,7 @@ export function useScheduleMutations() {
     const response = await api.delete(`/api/work-schedules/${id}`);
     await queryClient.invalidateQueries({ queryKey: ['schedules'] });
     await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    await queryClient.invalidateQueries({ queryKey: ['reports'] });
     return response.data;
   };
 
@@ -93,6 +96,7 @@ export function useScheduleMutations() {
     const response = await api.post('/api/work-schedules/bulk', { assignments });
     await queryClient.invalidateQueries({ queryKey: ['schedules'] });
     await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    await queryClient.invalidateQueries({ queryKey: ['reports'] });
     return response.data;
   };
 

@@ -27,6 +27,11 @@ api.interceptors.response.use(
 export type { AxiosError } from 'axios';
 export function apiError(error: unknown): string {
   if (axios.isAxiosError(error)) {
+    const status = error.response?.status;
+    if (status === 403) return 'Bạn không có quyền thực hiện thao tác này.';
+    if (status === 404) return 'Không tìm thấy dữ liệu yêu cầu.';
+    if (status === 419) return 'Phiên đã hết hạn. Hãy tải lại trang và thử lại.';
+    if (status && status >= 500) return 'Máy chủ đang gặp sự cố. Hãy thử lại sau.';
     const body = error.response?.data;
     const errors = body?.errors as Record<string, string[]> | undefined;
     return (errors && Object.values(errors).flat()[0]) || body?.message || 'Không thể kết nối đến máy chủ.';

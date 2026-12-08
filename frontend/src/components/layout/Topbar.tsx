@@ -1,22 +1,23 @@
 "use client";
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { Trigger as DialogTrigger, Close as DialogClose } from '@radix-ui/react-dialog';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTheme } from 'next-themes';
-import { Bell, ChevronDown, ChevronRight, Moon, Sun, User, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, Moon, Sun, User, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
-const labels: Record<string, string> = {
-  dashboard: 'Tổng quan', employees: 'Nhân viên', stores: 'Cửa hàng',
-  positions: 'Chức vụ', shifts: 'Ca làm', schedules: 'Lịch làm việc',
-  attendance: 'Chấm công', leaves: 'Nghỉ phép', exchanges: 'Đổi ca',
-  payroll: 'Bảng lương', reports: 'Báo cáo', settings: 'Cài đặt', profile: 'Hồ sơ cá nhân',
-};
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { destinationsFor } from './navigation';
+
+const normalize = (value: string) => value.toLocaleLowerCase('vi')
+  .normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd');
 
 export function Topbar({ user, onLogout, navigation }: {
   user?: { name: string; email: string; role: string };
@@ -24,8 +25,11 @@ export function Topbar({ user, onLogout, navigation }: {
   navigation: ReactNode;
 }) {
   const [section, nested] = usePathname().split('/').filter(Boolean);
-  const label = section === 'schedules' && user?.role === 'employee' ? 'Lịch làm việc của tôi' : labels[section];
+  const destinations = destinationsFor(user?.role);
+  const label = destinations.find(({ href }) => href === '/' + section)?.name ?? 'Trang';
   const { resolvedTheme, setTheme } = useTheme();
+  const [search, setSearch] = useState('');
+  const matches = destinations.filter(({ name }) => normalize(name).includes(normalize(search.trim())));
 
   return (
     <header className="flex h-16 shrink-0 items-center gap-2 border-b border-border bg-card px-3 md:gap-4 md:px-6">
@@ -45,17 +49,34 @@ export function Topbar({ user, onLogout, navigation }: {
           </>
         ) : <span aria-current="page" className="truncate font-medium">{label}</span>}
       </nav>
-      <div className="hidden items-center gap-1 text-muted-foreground xl:flex">
-        <Search className="size-4" />
-        <input type="search" aria-label="Tìm kiếm" placeholder="Tìm kiếm..." className="h-8 w-28 rounded-md bg-background px-2 text-sm focus-visible:outline-ring" />
-      </div>
+      <Dialog onOpenChange={(open) => { if (!open) setSearch(''); }}>
+        <DialogTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label="Tìm trang" className="shrink-0">
+            <Search className="size-4" />
+          </Button>
+        </DialogTrigger>
+        <DialogContent>
+          <div className="flex items-center justify-between gap-3">
+            <DialogTitle>Tìm trang</DialogTitle>
+            <DialogClose asChild><Button variant="ghost" size="icon" aria-label="Đóng tìm trang"><X className="size-4" /></Button></DialogClose>
+          </div>
+          <DialogDescription className="sr-only">Tìm các trang bạn có quyền truy cập.</DialogDescription>
+          <Input type="search" aria-label="Tên trang" placeholder="Ví dụ: Chấm công" value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            ref={(input) => { input?.focus(); }} />
+          {matches.length ? <ul className="max-h-72 space-y-1 overflow-y-auto">
+            {matches.map(({ href, name, icon: Icon }) => <li key={href}>
+              <DialogClose asChild><Link href={href} className="flex min-h-10 items-center gap-3 rounded-md px-3 text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">
+                <Icon className="size-4" aria-hidden="true" />{name}
+              </Link></DialogClose>
+            </li>)}
+          </ul> : <p role="status" className="text-sm text-muted-foreground">Không tìm thấy trang phù hợp.</p>}
+        </DialogContent>
+      </Dialog>
       <Button type="button" variant="ghost" size="icon" aria-label="Chuyển chế độ sáng hoặc tối"
         className="shrink-0" onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}>
         <Moon className="size-4 dark:hidden" />
         <Sun className="hidden size-4 dark:block" />
-      </Button>
-      <Button variant="ghost" size="icon" className="hidden shrink-0 sm:inline-flex" aria-label="Thông báo">
-        <Bell className="size-4" />
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -78,6 +99,7 @@ export function Topbar({ user, onLogout, navigation }: {
               <User className="size-4" /> Hồ sơ cá nhân
             </Link>
           </DropdownMenuItem>
+          <DropdownMenuItem asChild><Link href="/settings">Cài đặt giao diện</Link></DropdownMenuItem>
           <DropdownMenuItem className="text-danger" onSelect={onLogout}>Đăng xuất</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

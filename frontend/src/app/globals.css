@@ -120,3 +120,33 @@
     accent-color: var(--primary);
   }
 }
+
+@media print {
+  body:has(.payslip-print) * {
+    visibility: hidden;
+  }
+
+  body .payslip-print,
+  body .payslip-print * {
+    visibility: visible;
+  }
+
+  body .payslip-print {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    transform: none;
+    translate: none;
+    border: 0;
+    box-shadow: none;
+    color: #1c1917;
+    background: #fff;
+  }
+
+  body .payslip-print :is(dt, dd, p, li, h2) {
+    color: #1c1917;
+  }
+}
