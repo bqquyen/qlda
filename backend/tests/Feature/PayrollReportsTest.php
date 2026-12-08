@@ -49,6 +49,7 @@ class PayrollReportsTest extends TestCase
 
     public function test_hourly_sums_exact_seconds_before_rounding_and_keeps_full_overnight_duration(): void
     {
+        $this->verifyHourlyHistory($this->worker->employee, 600);
         $first = $this->record('2026-12-30', '2026-12-30 01:00:00', '2026-12-30 01:00:01', ['scheduled_break_minutes' => 30]);
         $night = $this->record('2026-12-31', '2026-12-31 16:59:59', '2026-12-31 17:00:01', ['overtime_minutes' => 120]);
         $this->leave('2026-12-29');
@@ -65,11 +66,11 @@ class PayrollReportsTest extends TestCase
             ->assertCreated()->json('data.id');
         $this->postJson('/api/payroll-periods', ['name' => 'Overlap', 'start_date' => '2027-01-31', 'end_date' => '2027-02-02'])
             ->assertUnprocessable();
-        $januaryDraft = $this->draft(['payroll_period_id' => $january])->assertCreated()
+        $januaryDraft = $this->draft(['payroll_period_id' => $january, 'period_rate' => 600])->assertCreated()
             ->assertJsonPath('data.actual_work_seconds', 0)->json('data');
         $night->workSchedule->update(['work_date' => '2027-01-01']);
         $this->transition($januaryDraft)->assertConflict();
-        $januaryDraft = $this->draft(['payroll_period_id' => $january])->assertOk()
+        $januaryDraft = $this->draft(['payroll_period_id' => $january, 'period_rate' => 600])->assertOk()
             ->assertJsonPath('data.actual_work_seconds', 2)->json('data');
         $this->transition($januaryDraft)->assertUnprocessable();
         $this->assertDatabaseCount('payroll_attendance_allocations', 2);
@@ -77,12 +78,16 @@ class PayrollReportsTest extends TestCase
 
     public function test_missing_rate_zero_rate_and_valid_zero_hour_are_distinct(): void
     {
+        $this->travelTo(now()->parse('2026-10-01T00:00:00+07:00'));
+        $this->patchJson('/api/employees/'.$this->worker->employee->id, ['pay_basis' => 'hourly'])->assertOk();
+        $this->travelTo(now()->parse('2027-01-02T12:00:00+07:00'));
         $this->record('2026-12-06', '2026-12-06 01:00:00', '2026-12-06 02:00:00');
         $draft = $this->draft(['period_rate' => null, 'compensation_reason' => null])->assertCreated()
             ->assertJsonPath('data.reconciliation_count', 1)->assertJsonPath('data.zero_rate', false)->json('data');
         $this->transition($draft)->assertUnprocessable();
         $this->draft(['period_rate' => -1])->assertUnprocessable();
         $this->draft(['period_rate' => 0, 'compensation_reason' => null])->assertUnprocessable();
+        $this->verifyHourlyHistory($this->worker->employee, 0);
         $zero = $this->draft(['period_rate' => 0])->assertOk()
             ->assertJsonPath('data.zero_rate', true)->assertJsonPath('data.hourly_rate', '0')
             ->assertJsonPath('data.actual_work_seconds', 3600)->json('data');
@@ -90,6 +95,9 @@ class PayrollReportsTest extends TestCase
         $this->assertDatabaseHas('payrolls', ['id' => $zero['id'], 'status' => 'confirmed', 'hourly_rate' => 0]);
 
         $second = $this->person('employee', $this->store);
+        $separatePosition = Position::factory()->create();
+        $second->employee->update(['position_id' => $separatePosition->id]);
+        $this->verifyHourlyHistory($second->employee, 20000);
         $valid = $this->draft(['employee_id' => $second->employee->id])->assertCreated()
             ->assertJsonPath('data.reconciliation_count', 0)->assertJsonPath('data.zero_rate', false)
             ->assertJsonPath('data.actual_work_seconds', 0)->json('data');
@@ -156,6 +164,7 @@ class PayrollReportsTest extends TestCase
 
     public function test_legacy_overlapping_period_cannot_confirm_even_without_allocated_attendance(): void
     {
+        $this->verifyHourlyHistory($this->worker->employee, 20000);
         $confirmed = $this->draft()->assertCreated()->json('data');
         $this->transition($confirmed)->assertOk();
         $legacy = PayrollPeriod::create([
@@ -171,6 +180,7 @@ class PayrollReportsTest extends TestCase
     #[DataProvider('reconciliationCases')]
     public function test_unresolved_attendance_blocks_confirmation_instead_of_finalizing_zero_hours(string $reason): void
     {
+        $this->verifyHourlyHistory($this->worker->employee, 20000);
         $in = '2026-12-31 15:00:00';
         $out = '2026-12-31 23:00:00';
         $attendance = $this->record('2026-12-31', $in, match ($reason) {
@@ -207,6 +217,7 @@ class PayrollReportsTest extends TestCase
 
     public function test_duration_preserving_corrections_rate_changes_and_transfers_stale_a_draft_and_leave_history_intact(): void
     {
+        $this->verifyHourlyHistory($this->worker->employee, 20000);
         $record = $this->record('2026-12-10', '2026-12-10 01:00:00', '2026-12-10 02:00:00');
         $draft = $this->draft()->assertCreated()->json('data');
         $record->update(['check_in_at' => '2026-12-10 01:15:00', 'check_out_at' => '2026-12-10 02:15:00', 'revision' => 3]);
@@ -296,6 +307,17 @@ class PayrollReportsTest extends TestCase
             ->assertJsonPath('data.series.2.scheduled', 1)->assertJsonPath('data.series.2.completed', 0)
             ->assertJsonPath('data.series.3.scheduled', 0)->assertJsonPath('data.leaves.approved', 1);
         $this->getJson('/api/reports/stats?start_date=2026-12-07&end_date=2026-12-04')->assertUnprocessable();
+    }
+
+    private function verifyHourlyHistory(Employee $employee, int $rate): void
+    {
+        $current = now();
+        $this->travelTo(now()->parse('2026-10-01T00:00:00+07:00'));
+        $this->patchJson('/api/positions/'.$employee->position_id, [
+            'base_salary' => 4000000, 'hourly_rate' => $rate,
+        ])->assertOk();
+        $this->patchJson('/api/employees/'.$employee->id, ['pay_basis' => 'hourly'])->assertOk();
+        $this->travelTo($current);
     }
 
     private function verifyFixedHistory(int $salary): void

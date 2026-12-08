@@ -42,10 +42,12 @@ class PayrollHardeningTest extends TestCase
 
     public function test_compensation_is_visible_only_to_admin_across_personnel_auth_and_reporting(): void
     {
+        $this->establishHistory('hourly', 20000);
+        $this->at('2026-12-05T09:00:00+07:00');
         $manager = $this->person('manager');
         $foreign = Position::create(['name' => 'Other position', 'code' => 'OTHER', 'base_salary' => 8700000, 'hourly_rate' => 44000]);
         $this->getJson('/api/positions?sort=base_salary')->assertOk()->assertJsonPath('data.0.base_salary', '4000000');
-        $this->getJson('/api/employees/'.$this->worker->employee->id)->assertOk()->assertJsonPath('data.position.hourly_rate', '25000');
+        $this->getJson('/api/employees/'.$this->worker->employee->id)->assertOk()->assertJsonPath('data.position.hourly_rate', '20000');
 
         $this->actingAs($manager);
         $this->getJson('/api/positions')->assertOk()->assertJsonMissingPath('data.0.base_salary')->assertJsonMissingPath('data.0.hourly_rate');
@@ -80,6 +82,8 @@ class PayrollHardeningTest extends TestCase
 
     public function test_original_future_shift_stays_draft_until_vietnam_period_boundary_and_then_pays_completed_hours(): void
     {
+        $this->establishHistory('hourly', 20000);
+        $this->at('2026-12-05T09:00:00+07:00');
         $this->at('2026-11-15T08:00:00+07:00');
         $period = $this->period();
         $slot = $this->schedule('2026-11-19');
@@ -123,6 +127,8 @@ class PayrollHardeningTest extends TestCase
 
     public function test_elapsed_absence_cancelled_shift_and_approved_leave_allow_legitimate_zero(): void
     {
+        $this->establishHistory('hourly', 20000);
+        $this->at('2026-12-05T09:00:00+07:00');
         $period = $this->period();
         $this->schedule('2026-11-15');
         $this->schedule('2026-11-16')->update(['status' => 'cancelled']);
@@ -234,6 +240,8 @@ class PayrollHardeningTest extends TestCase
         $draft = $this->draft($period, ['period_rate' => null, 'compensation_reason' => null])
             ->assertCreated()->assertJsonPath('data.hourly_rate', null)->assertJsonPath('data.zero_rate', false)->json('data');
         $this->confirm($draft)->assertUnprocessable();
+        $this->establishHistory('hourly', 0);
+        $this->at('2026-12-05T09:00:00+07:00');
         foreach ([0, '0', '000'] as $zero) {
             $this->draft($period, ['period_rate' => $zero])->assertOk()->assertJsonPath('data.hourly_rate', '0')->assertJsonPath('data.zero_rate', true);
         }
@@ -242,11 +250,20 @@ class PayrollHardeningTest extends TestCase
         $this->patchJson('/api/positions/'.$this->position->id, ['hourly_rate' => null])->assertUnprocessable();
         $this->assertDatabaseHas('positions', ['id' => $this->position->id, 'base_salary' => 999999999999999, 'hourly_rate' => 0]);
 
+        $this->at('2026-10-03T08:00:00+07:00');
+        $capWorker = $this->person('employee');
+        $capPosition = $this->postJson('/api/positions', [
+            'name' => 'Giới hạn', 'code' => 'CAPRATE', 'base_salary' => 0, 'hourly_rate' => '999999999999999',
+        ])->assertCreated()->json('data.id');
+        $this->patchJson('/api/employees/'.$capWorker->employee->id, ['position_id' => $capPosition, 'pay_basis' => 'hourly'])->assertOk();
+        $this->at('2026-12-05T09:00:00+07:00');
         $slot = $this->schedule('2026-11-19');
-        Attendance::factory()->for($this->worker->employee)->for($slot)->for($slot->shift)->create([
+        $slot->update(['employee_id' => $capWorker->employee->id]);
+        Attendance::factory()->for($capWorker->employee)->for($slot)->for($slot->shift)->create([
             'check_in_at' => '2026-11-19 01:00:00', 'check_out_at' => '2026-11-19 02:00:00',
         ]);
-        $this->draft($period, ['period_rate' => '999999999999999'])->assertOk()->assertJsonPath('data.total_salary', '999999999999999');
+        $this->draft($period, ['employee_id' => $capWorker->employee->id, 'period_rate' => '999999999999999'])
+            ->assertCreated()->assertJsonPath('data.total_salary', '999999999999999');
         $this->draft($period, ['allowances' => null])->assertUnprocessable();
     }
 
@@ -260,10 +277,10 @@ class PayrollHardeningTest extends TestCase
         }
     }
 
-    private function establishHistory(string $basis): void
+    private function establishHistory(string $basis, int $rate = 25000): void
     {
         $this->at('2026-10-10T08:00:00+07:00');
-        $this->patchJson('/api/positions/'.$this->position->id, ['base_salary' => 4000000, 'hourly_rate' => 25000])->assertOk();
+        $this->patchJson('/api/positions/'.$this->position->id, ['base_salary' => 4000000, 'hourly_rate' => $rate])->assertOk();
         $this->patchJson('/api/employees/'.$this->worker->employee->id, ['pay_basis' => $basis])->assertOk();
     }
 

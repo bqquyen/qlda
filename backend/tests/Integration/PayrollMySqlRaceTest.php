@@ -54,6 +54,7 @@ class PayrollMySqlRaceTest extends TestCase
         $position = $newPosition();
         $person = Employee::factory()->for(User::factory()->for($employeeRole))->for($store)->for($position)
             ->create(['hire_date' => $start]);
+        $this->verifyHourlyHistory($admin, $person, $period);
         $payload = ['employee_id' => $person->id, 'payroll_store_id' => $store->id, 'payroll_period_id' => $period->id,
             'pay_basis' => 'hourly', 'period_rate' => 20000, 'compensation_reason' => 'Kiểm thử'];
         $generate = fn () => $this->send($admin->id, 'POST', '/api/payrolls', $payload);
@@ -69,11 +70,12 @@ class PayrollMySqlRaceTest extends TestCase
         $this->assertAudit($row, 'confirmed', 1);
         $this->assertAudit($row, 'paid', 1);
 
-        foreach (['correction', 'leave', 'salary', 'transfer', 'schedule creation', 'schedule change', 'schedule reassignment', 'schedule cancellation'] as $change) {
+        foreach (['correction', 'leave', 'salary', 'historical salary', 'transfer', 'schedule creation', 'schedule change', 'schedule reassignment', 'schedule cancellation'] as $change) {
             foreach ([true, false] as $changeFirst) {
                 $position = $newPosition();
                 $employee = Employee::factory()->for(User::factory()->for($employeeRole))->for($store)->for($position)
                     ->create(['hire_date' => $finish]);
+                $this->verifyHourlyHistory($admin, $employee, $period);
                 $day = $period->start_date->toDateString();
                 $shift = Shift::factory()->for($store)->for($position)->create(['start_time' => '08:00:00', 'end_time' => '12:00:00']);
                 $schedule = WorkSchedule::factory()->for($employee)->for($shift)->for($store)->create(['work_date' => $day, 'status' => 'completed']);
@@ -86,6 +88,10 @@ class PayrollMySqlRaceTest extends TestCase
                     $extra = WorkSchedule::factory()->for($employee)->for($shift)->for($store)
                         ->create(['work_date' => $period->start_date->copy()->addDays(3)->toDateString()]);
                     $other = Employee::factory()->for(User::factory()->for($employeeRole))->for($store)->for($position)->create();
+                }
+                if ($change === 'historical salary') {
+                    $destinationPosition = $newPosition();
+                    $this->actingAs($admin)->patchJson('/api/employees/'.$employee->id, ['position_id' => $destinationPosition->id])->assertOk();
                 }
                 $row = $this->actingAs($admin)->postJson('/api/payrolls', array_replace($payload, ['employee_id' => $employee->id]))
                     ->assertCreated()->assertJsonPath('data.total_salary', '20000')->json('data');
@@ -108,7 +114,7 @@ class PayrollMySqlRaceTest extends TestCase
                     'leave' => fn () => $this->send($admin->id, 'PATCH', "/api/leave-requests/$leave->id/decision", [
                         'action' => 'approve', 'version' => $version, 'reason' => 'Kiểm thử',
                     ]),
-                    'salary' => fn () => $this->send($admin->id, 'PATCH', "/api/positions/$position->id", ['hourly_rate' => 30000]),
+                    'salary', 'historical salary' => fn () => $this->send($admin->id, 'PATCH', "/api/positions/$position->id", ['hourly_rate' => 30000]),
                     'transfer' => fn () => $this->send($admin->id, 'PATCH', "/api/employees/$employee->id", ['store_id' => $destination->id]),
                     'schedule creation' => fn () => $this->send($admin->id, 'POST', '/api/work-schedules', [
                         'employee_id' => $employee->id, 'shift_id' => $shift->id,
@@ -164,6 +170,7 @@ class PayrollMySqlRaceTest extends TestCase
 
         foreach ([true, false] as $punchFirst) {
             $employee = $person();
+            $this->verifyHourlyHistory($admin, $employee, $period);
             $schedule = $slot($employee, $day);
             $this->travelTo(CarbonImmutable::parse("$day 22:00:00", 'Asia/Ho_Chi_Minh'));
             $row = $draft($employee);
@@ -189,6 +196,7 @@ class PayrollMySqlRaceTest extends TestCase
 
         foreach ([true, false] as $exchangeFirst) {
             $employee = $person();
+            $this->verifyHourlyHistory($admin, $employee, $period);
             $peer = $person();
             $left = $slot($employee, $day);
             $right = $slot($peer, $following);
@@ -210,6 +218,20 @@ class PayrollMySqlRaceTest extends TestCase
             self::assertSame('draft', Payroll::findOrFail($row['id'])->status);
             $this->assertAudit(Payroll::findOrFail($row['id']), 'confirmed', 0);
         }
+    }
+
+    private function verifyHourlyHistory(User $admin, Employee $employee, PayrollPeriod $period): void
+    {
+        $current = now();
+        $before = $period->start_date->copy()->subDay()->toDateString();
+        $this->travelTo(CarbonImmutable::parse("$before 08:00:00", 'Asia/Ho_Chi_Minh'));
+        $this->actingAs($admin);
+        if (! AuditLog::where('table_name', 'positions')->where('record_id', $employee->position_id)
+            ->where('action', 'compensation.observed')->exists()) {
+            $this->patchJson('/api/positions/'.$employee->position_id, ['base_salary' => 4000000, 'hourly_rate' => 20000])->assertOk();
+        }
+        $this->patchJson('/api/employees/'.$employee->id, ['pay_basis' => 'hourly'])->assertOk();
+        $this->travelTo($current);
     }
 
     private function assertAudit(Payroll $row, string $status, int $count): void

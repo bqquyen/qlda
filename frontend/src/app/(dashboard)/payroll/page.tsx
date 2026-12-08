@@ -19,7 +19,7 @@ import { api, apiError } from '@/lib/api';
 
 type Period = { id: number; name: string; start_date: string; end_date: string; status: string };
 type Calculation = {
-  period_rate: string | null; manual_fixed_amount: string | null; compensation_reason: string | null;
+  period_rate: string | null; submitted_period_rate?: string | null; manual_fixed_amount: string | null; compensation_reason: string | null;
   adjustment_reason: string | null; issues: { attendance_id?: number; schedule_id?: number; reason: string }[];
 };
 type Payslip = {
@@ -55,6 +55,9 @@ const issues: Record<string, string> = {
   missing_historical_compensation: 'Thiếu mức lương đã xác minh cho kỳ',
   manual_fixed_review_required: 'Cần xác minh và nhập số lương cố định được duyệt do kỳ không trọn tháng hoặc thiếu bằng chứng mức lương đồng nhất',
   hourly_history_ambiguous: 'Có thay đổi về mức lương giờ hoặc cách tính lương trong kỳ. Cần đối soát trước khi xác nhận.',
+  missing_historical_position: 'Chưa xác minh được chức vụ của nhân viên trong kỳ lương.',
+  missing_historical_hourly_rate: 'Chưa có bằng chứng về đơn giá giờ áp dụng trong kỳ.',
+  missing_historical_pay_basis: 'Chưa xác minh được loại lương của nhân viên trong kỳ.',
   historical_rate_mismatch: 'Mức lương nhập khác với mức đã xác minh trong lịch sử.',
   schedule_attendance_missing: 'Ca có trạng thái chấm công nhưng thiếu bản ghi.',
   payroll_period_open: 'Kỳ lương chưa kết thúc theo giờ Việt Nam.',
@@ -319,7 +322,7 @@ function DraftFields({ period, row, pending, error, onSubmit }: DraftProps) {
     </div>
     <label className="block">{basis === 'hourly' ? 'Đơn giá đã xác minh (₫/giờ)' : 'Lương tháng đã xác minh (₫)'}
       <Input key={basis} name="period_rate" type="number" min={0} max={999999999999999} step={1}
-        defaultValue={basis === row?.pay_basis ? saved?.period_rate ?? '' : ''} />
+        defaultValue={basis === row?.pay_basis ? (saved?.submitted_period_rate === undefined ? saved?.period_rate : saved.submitted_period_rate) ?? '' : ''} />
     </label>
     {basis === 'fixed' && <label className="block">Số lương cố định được duyệt riêng (₫)
       <Input name="manual_fixed_amount" type="number" min={0} max={999999999999999} step={1} defaultValue={saved?.manual_fixed_amount ?? ''} />

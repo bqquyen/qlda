@@ -15,13 +15,22 @@ class PayrollInputs
 {
     public function __construct(private AttendanceClock $clock, private CompensationHistory $history) {}
 
-    public function collect(PayrollPeriod $period, Employee $employee, ?string $basis, ?Position $position): array
+    public function collect(PayrollPeriod $period, Employee $employee, ?string $basis, bool $locked = false, int $version = 3): array
     {
         $start = $period->start_date->toDateString();
         $end = $period->end_date->toDateString();
         $timezone = config('attendance.timezone');
         $startUtc = CarbonImmutable::parse($start, $timezone)->utc();
         $endUtc = CarbonImmutable::parse($end, $timezone)->addDay()->utc();
+
+        $employment = $version >= 3 ? $this->history->employment($employee, $startUtc, $endUtc) : null;
+        $positionIds = array_filter([$employee->position_id, $employment['position']['value'] ?? null]);
+        $positionQuery = Position::withTrashed()->whereKey(array_values(array_unique($positionIds)))->orderBy('id');
+        $positions = ($locked ? $positionQuery->lockForUpdate() : $positionQuery)->get()->keyBy('id');
+        $position = $positions->get($employee->position_id);
+        $evidence = $employment
+            ? $this->history->evidence($employment, $basis, $startUtc, $endUtc, $locked)
+            : $this->history->legacyEvidence($employee, $basis, $startUtc, $endUtc);
 
         $overlappingAttendance = $this->clock->overlappingIntervals();
         $overlappingLeave = $this->clock->overlappingApprovedLeave();
@@ -116,7 +125,7 @@ class PayrollInputs
         }
 
         return [
-            'version' => 2,
+            'version' => $version,
             'start_date' => $start,
             'end_date' => $end,
             'employee_id' => $employee->id,
@@ -150,7 +159,7 @@ class PayrollInputs
             'schedules' => $schedules,
             'period_ends_at' => $endUtc->toIso8601String(),
             'unfinished_until' => $unfinishedUntil?->toIso8601String(),
-            'compensation_history' => $this->history->evidence($employee, $basis, $startUtc, $endUtc),
+            'compensation_history' => $evidence,
         ];
     }
 

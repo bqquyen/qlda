@@ -42,7 +42,7 @@ class Payroll extends Model
 
         return hash('sha256', json_encode([
             $this->source_hash, $this->store_id, $inputs['payroll_store_name'], $inputs['period_rate'], $inputs['manual_fixed_amount'],
-            $inputs['compensation_reason'], $inputs['adjustment_reason'],
+            $inputs['compensation_reason'], $inputs['adjustment_reason'], $inputs['submitted_period_rate'] ?? null,
             array_map(fn ($issue) => [$issue['attendance_id'] ?? null, $issue['schedule_id'] ?? null, $issue['reason']], $inputs['issues']), $this->allowances, $this->deductions,
         ], JSON_THROW_ON_ERROR));
     }

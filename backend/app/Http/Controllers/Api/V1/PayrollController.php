@@ -6,7 +6,6 @@ use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Models\Payroll;
 use App\Models\PayrollPeriod;
-use App\Models\Position;
 use App\Models\Store;
 use App\Policies\PayrollPolicy;
 use App\Rules\WholeVnd;
@@ -41,8 +40,8 @@ class PayrollController extends BaseController
         $data = $row->toArray();
         if ($request->user()->isAdmin()) {
             $employee = Employee::withTrashed()->findOrFail($row->employee_id);
-            $position = $employee->position()->withTrashed()->first();
-            $current = $inputs->collect($row->payrollPeriod, $employee, $row->pay_basis, $position);
+            $version = $row->status === 'draft' ? 3 : ($row->calculation_inputs['version'] ?? 3);
+            $current = $inputs->collect($row->payrollPeriod, $employee, $row->pay_basis, version: $version);
             $data['calculation_inputs'] = $row->calculation_inputs;
             $data['confirmation_blocker'] = $row->status === 'draft' ? $inputs->confirmationBlocker($current) : null;
             if (($row->calculation_inputs['version'] ?? null) === 1 && $row->status !== 'draft') {
@@ -82,11 +81,11 @@ class PayrollController extends BaseController
             $existing = $period->payrolls()->where($keys)->lockForUpdate()->first();
             abort_if($existing && $existing->status !== 'draft', 422, 'Chỉ có thể tính lại bảng lương nháp.');
 
-            $position = Position::withTrashed()->lockForUpdate()->find($employee->position_id);
             $store = Store::withTrashed()->findOrFail($data['payroll_store_id']);
-            $current = $inputs->collect($period, $employee, $data['pay_basis'], $position);
+            $current = $inputs->collect($period, $employee, $data['pay_basis'], locked: true);
             $seconds = $current['seconds'];
-            $rate = isset($data['period_rate']) ? WholeVnd::canonical($data['period_rate']) : null;
+            $submittedRate = isset($data['period_rate']) ? WholeVnd::canonical($data['period_rate']) : null;
+            $rate = $submittedRate;
             $manualAmount = isset($data['manual_fixed_amount']) ? WholeVnd::canonical($data['manual_fixed_amount']) : null;
             $hourly = $data['pay_basis'] === 'hourly';
             $fullMonth = $period->start_date->isSameDay($period->start_date->copy()->startOfMonth())
@@ -99,17 +98,36 @@ class PayrollController extends BaseController
             $evidence = $current['compensation_history'];
             $compensationChanged = $compensationChanged || $evidence['changed'];
             $issues = $current['issues'];
-            if ($manualAmount === null && $evidence['uniform']) {
-                if ($rate === null) {
-                    $rate = $evidence['rate'];
-                } elseif ($rate !== $evidence['rate'] && ($hourly || ! $compensationChanged)) {
+            if ($hourly) {
+                if ($evidence['conflicting'] || $evidence['changed']) {
+                    $issues[] = ['reason' => 'hourly_history_ambiguous'];
+                } else {
+                    if ($evidence['historical_position_id'] === null) {
+                        $issues[] = ['reason' => 'missing_historical_position'];
+                    } elseif ($evidence['rate'] === null) {
+                        $issues[] = ['reason' => 'missing_historical_hourly_rate'];
+                    }
+                    if ($evidence['basis'] === null) {
+                        $issues[] = ['reason' => 'missing_historical_pay_basis'];
+                    }
+                }
+                if ($evidence['rate'] !== null && $submittedRate !== null && $submittedRate !== $evidence['rate']) {
                     $issues[] = ['reason' => 'historical_rate_mismatch'];
                 }
+                $rate = $evidence['rate'];
+            } else {
+                abort_if(($evidence['basis_conflicting'] || ! $evidence['fixed_basis_observed'])
+                    && ($evidence['hourly_basis_observed'] || $existing?->pay_basis === 'hourly'), 422,
+                    'Không thể dùng lương cố định để thay thế bảng lương theo giờ chưa đối soát.');
+                if ($manualAmount === null && $evidence['uniform']) {
+                    if ($rate === null) {
+                        $rate = $evidence['rate'];
+                    } elseif ($rate !== $evidence['rate'] && ! $compensationChanged) {
+                        $issues[] = ['reason' => 'historical_rate_mismatch'];
+                    }
+                }
             }
-            if ($hourly && $evidence['changed']) {
-                $issues[] = ['reason' => 'hourly_history_ambiguous'];
-            }
-            if ($rate === null && $manualAmount === null) {
+            if (! $hourly && $rate === null && $manualAmount === null) {
                 $issues[] = ['reason' => 'missing_historical_compensation'];
             }
             if (! $hourly && $manualAmount === null && (! $fullMonth || $compensationChanged || ! $evidence['uniform'])) {
@@ -147,6 +165,7 @@ class PayrollController extends BaseController
                     'payroll_store_id' => $store->id,
                     'payroll_store_name' => $store->name,
                     'period_rate' => $rate,
+                    'submitted_period_rate' => $submittedRate,
                     'manual_fixed_amount' => $manualAmount,
                     'compensation_reason' => $data['compensation_reason'] ?? null,
                     'adjustment_reason' => $data['adjustment_reason'] ?? null,
@@ -198,8 +217,7 @@ class PayrollController extends BaseController
 
     private function confirmInputs(Payroll $row, PayrollPeriod $period, Employee $employee, PayrollInputs $inputs): void
     {
-        $position = Position::withTrashed()->lockForUpdate()->find($employee->position_id);
-        $current = $inputs->collect($period, $employee, $row->pay_basis, $position);
+        $current = $inputs->collect($period, $employee, $row->pay_basis, locked: true);
         $blocker = $inputs->confirmationBlocker($current);
         if ($blocker !== null) {
             throw ValidationException::withMessages(['status' => match ($blocker) {

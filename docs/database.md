@@ -356,3 +356,9 @@ Tạo kỳ khóa hàng vai trò admin để tuần tự hóa kiểm tra chồng 
 Migration `2026_12_08_000002_add_employee_pay_basis` thêm loại lương có thể bỏ trống cho nhân viên và chỉ mục tra cứu lịch sử trong `audit_logs`. Sự kiện `compensation.observed` lưu trước/sau, thời điểm hiệu lực UTC và người ghi nhận khi tạo hoặc đổi chức vụ, mức lương, loại lương hay trạng thái làm việc. Migration giữ dữ liệu cũ ở trạng thái chưa có bằng chứng. Thao tác xác minh xác lập dữ liệu từ ngày thực hiện.
 
 Bản chụp lương phiên bản 2 lưu lịch phân công, mốc kết thúc kỳ, mốc chờ ca chưa hoàn tất và chứng cứ lương liên quan. Xác nhận khóa kỳ, nhân viên, bảng lương và chức vụ trước khi đọc nguồn. Các thao tác phân công, chuyển người và hủy lịch khóa hàng lịch khi có sẵn rồi khóa những nhân viên liên quan theo thứ tự ID. Các thay đổi nguồn sau xác nhận được phát hiện khi đọc chi tiết; bản chụp và số tiền đã chốt được giữ nguyên. Bản nháp phiên bản 1 cần tính lại. Bản đã xác nhận trước đây tiếp tục đối chiếu bằng định dạng bản chụp tương ứng.
+
+### Phase 5.2 — Đối chiếu lịch sử đơn giá giờ
+
+Bản chụp phiên bản 3 đối chiếu chuỗi sự kiện theo thời điểm và ID. Xét trạng thái trước kỳ, các sự kiện trong kỳ và giá trị trước của quan sát kế tiếp để xác minh chức vụ, loại lương và đơn giá riêng biệt. Khi chuỗi thiếu dữ liệu hoặc không liên tục, giữ bản nháp để đối soát. Không lấy chức vụ hiện tại làm nguồn lương cho kỳ trước. Mã chức vụ đã xác minh, các quan sát liên quan và đơn giá áp dụng nằm trong dấu vân tay dữ liệu. Khi tính nháp hoặc xác nhận, khóa các chức vụ hiện tại và lịch sử liên quan theo ID, sau khóa kỳ và nhân viên.
+
+Phase 5.2 dùng các sự kiện audit hiện có mà không thêm migration hay tạo lịch sử thay cho dữ liệu bị thiếu. Bảng nháp cũ cần tính lại. Bản đã xác nhận hoặc thanh toán đối chiếu theo phiên bản ảnh chụp lúc xác nhận và giữ nguyên số tiền.
