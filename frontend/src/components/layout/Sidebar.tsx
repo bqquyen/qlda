@@ -51,7 +51,8 @@ export function Sidebar({ role, onClose }: { role?: string; onClose?: () => void
         {groups.map(({ label, items }) => (
           <div key={label ?? 'overview'} className="space-y-1">
             {label && <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-sidebar-muted">{label}</p>}
-            {items.filter((item) => role !== 'employee' || !('management' in item && item.management)).map(({ name, href, icon: Icon }) => {
+            {items.filter((item) => (role !== 'employee' || !('management' in item && item.management))
+              && (role !== 'manager' || item.href !== '/payroll')).map(({ name, href, icon: Icon }) => {
               const active = pathname === href || pathname.startsWith(href + '/');
               return (
                 <Link key={href} href={href} onNavigate={onClose}

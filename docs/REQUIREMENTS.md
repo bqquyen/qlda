@@ -14,7 +14,7 @@ Dokument này mô tả các yêu cầu chức năng của hệ thống HRM A Cho
 | F06 | Quản lý lịch làm việc | Work Schedule | ADMIN, MANAGER, EMPLOYEE | Calendar ngày/tuần/tháng, phân công ca, trạng thái ca |
 | F07 | Quản lý chấm công | Attendance | ADMIN, MANAGER, EMPLOYEE | Check-in/check-out, lịch sử, giờ làm, muộn/sớm/tăng ca/vắng |
 | F08 | Quản lý nghỉ phép | Leave Management | ADMIN, MANAGER, EMPLOYEE | Tạo yêu cầu, phê duyệt/từ chối, lịch sử, trạng thái |
-| F09 | Quản lý lương | Payroll | ADMIN, MANAGER, EMPLOYEE | Kỳ lương, tổng hợp giờ, tính lương, trạng thái Draft/Confirmed/Paid |
+| F09 | Quản lý lương | Payroll | ADMIN, EMPLOYEE | Kỳ lương, tổng hợp giờ, tính lương, trạng thái Draft/Confirmed/Paid |
 | F10 | Báo cáo và thống kê | Reports | ADMIN, MANAGER | Thống kê nhân viên, chấm công, nghỉ phép, ca làm, tiền lương |
 | F11 | Tra cứu và tìm kiếm | Search | ADMIN, MANAGER, EMPLOYEE | Tìm kiếm toàn hệ thống, lọc nâng cao |
 | F12 | Đăng ký đổi ca | Shift Exchange | ADMIN, MANAGER, EMPLOYEE | Gửi yêu cầu, kiểm tra hợp lệ, phê duyệt/từ chối, cập nhật lịch |
@@ -128,3 +128,14 @@ Không triển khai: bán hàng/POS, quản lý thực đơn, kho hàng, nguyên
 - Chấm công vào trong kỳ nghỉ đã duyệt trả HTTP 422. Chấm công ra hợp lệ vẫn lưu nguyên giờ máy chủ. Nếu khoảng thực tế trùng kỳ nghỉ, lượt chấm công hiển thị cần đối soát, không vào bộ lọc hoặc tổng đã hoàn tất và không cung cấp thời lượng đủ điều kiện tính lương.
 - Chỉ điều chỉnh có audit bằng giờ thực tế đã xác minh và không trùng kỳ nghỉ. Nếu cả giờ chấm công và quyết định nghỉ đều đúng, giữ nguyên hai bản ghi và chuyển người có thẩm quyền xử lý nghiệp vụ ngoài luồng hiện tại. Khoảng xung đột vẫn bị loại khỏi dữ liệu tính lương trong lúc chờ xử lý.
 - Hai lịch có cùng ngày và cùng ca không tạo yêu cầu đổi ca. Hai ca khác nhau trong cùng ngày có thể đổi nếu đáp ứng các điều kiện còn lại.
+
+## Phase 5 — Tính lương và báo cáo
+
+- Tính và lưu bằng VND với số nguyên hoặc số thập phân chính xác. Tổng hợp giây chấm công đủ điều kiện trước khi tính, sau đó làm tròn đến VND theo `ROUND_HALF_UP`. Lương theo giờ bằng tổng số giây đủ điều kiện nhân đơn giá VND/giờ và chia cho 3.600.
+- Lương cố định là mức lương tháng VND đã xác minh, áp dụng cho trọn một tháng lịch. Dùng số tiền được người có thẩm quyền xác minh, kèm lý do, khi kỳ không trọn tháng hoặc nhân viên vào làm, nghỉ việc, đổi loại lương hay đổi mức lương trong tháng. Phần mềm hỗ trợ nhập số đã duyệt và lưu audit. Quy tắc phân bổ theo ngày hoặc theo giờ nằm ngoài phạm vi.
+- Trường mức lương đã xác minh bằng `NULL` cần xử lý trước khi xác nhận. Số 0 là mức hợp lệ, có cảnh báo riêng. Từ chối mức âm. Hồ sơ chức vụ chỉ lưu mức hiện tại. Đối với kỳ lương, người có thẩm quyền phải cung cấp mức đã kiểm chứng hoặc số cố định đã duyệt, kèm căn cứ và cửa hàng của kỳ.
+- Gắn toàn bộ thời gian của ca qua đêm vào ngày làm việc của lịch theo `Asia/Ho_Chi_Minh`. Giữ nguyên giây thực tế của mô-đun chấm công. Hệ thống chưa ghi nhận giờ nghỉ thực tế nên lương dùng thời lượng vào/ra mà không trừ giờ nghỉ dự kiến.
+- Giờ làm hợp lệ của người hưởng lương giờ dùng đơn giá thông thường, kể cả giờ tăng ca. Lương cố định giữ nguyên theo mức đã duyệt. Ngoài phạm vi gồm hệ số tăng ca theo luật, tiền nghỉ phép, tính tự động thưởng, phụ cấp, khoản phạt, thuế, bảo hiểm và các khoản theo luật. Phép đã duyệt không phát sinh giờ lương theo giờ và không tự làm giảm lương cố định. Khoảng giờ thực tế giao với phép đã duyệt vẫn cần đối soát.
+- Phụ cấp hoặc khấu trừ thủ công dùng số nguyên VND, yêu cầu lý do và lưu người thao tác cùng giá trị cũ và mới trong audit. Tổng lương bằng lương theo quy tắc đã chọn cộng phụ cấp rồi trừ khấu trừ. Các quy tắc này phục vụ đồ án HRM.
+- Trạng thái bảng lương theo F09 là `draft → confirmed → paid`. Bản nháp có thể tính lại. Chặn xác nhận nếu còn dữ liệu chưa đủ điều kiện hoặc nguồn đã thay đổi. Các trạng thái sau xác nhận giữ nguyên số tiền và nguồn đã chụp. Ghi nhận thanh toán là thao tác cập nhật trạng thái có audit.
+- Admin quản lý kỳ và bảng lương, xác nhận, ghi nhận thanh toán và xem số liệu tài chính. Theo F17, nhân viên chỉ xem bảng lương của mình sau khi xác nhận. Quản lý chỉ xem báo cáo vận hành của cửa hàng được phân công. Xem [API tính lương và báo cáo](payroll-api.md) để biết quyền và quy trình xác minh.

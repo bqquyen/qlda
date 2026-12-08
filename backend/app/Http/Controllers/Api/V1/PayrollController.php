@@ -2,18 +2,219 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
+use App\Models\Employee;
+use App\Models\Payroll;
+use App\Models\PayrollPeriod;
+use App\Models\Position;
+use App\Models\Store;
+use App\Policies\PayrollPolicy;
+use App\Services\PayrollInputs;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
-class PayrollController extends Controller
+class PayrollController extends BaseController
 {
-    public function __construct()
+    public function index(Request $request, PayrollPolicy $policy)
     {
-        $this->middleware('auth:sanctum');
+        abort_if($request->user()->isManager(), 403);
+        $data = $request->validate(['payroll_period_id' => ['sometimes', 'integer', 'min:1']]);
+        $query = $policy->scope(Payroll::query(), $request->user())
+            ->with(['payrollPeriod', 'employee:id,user_id,employee_code', 'employee.user:id,name'])
+            ->when(isset($data['payroll_period_id']), fn ($query) => $query->where('payroll_period_id', $data['payroll_period_id']))
+            ->orderByDesc(PayrollPeriod::select('start_date')->whereColumn('payroll_periods.id', 'payrolls.payroll_period_id'))
+            ->orderByDesc('id');
+
+        return $this->paginatedResponse($query->paginate(25));
     }
 
-    public function index() { return response()->json(['message' => 'Coming soon in Phase 5']); }
-    public function store() { return response()->json(['message' => 'Coming soon in Phase 5'], 501); }
-    public function show($id) { return response()->json(['message' => 'Coming soon in Phase 5']); }
-    public function update($id) { return response()->json(['message' => 'Coming soon in Phase 5'], 501); }
-    public function destroy($id) { return response()->json(['message' => 'Coming soon in Phase 5'], 501); }
+    public function show(Request $request, int $payroll, PayrollPolicy $policy, PayrollInputs $inputs)
+    {
+        abort_if($request->user()->isManager(), 403);
+        $row = $policy->scope(Payroll::query(), $request->user())
+            ->with(['payrollPeriod', 'employee:id,user_id,employee_code', 'employee.user:id,name', 'details'])->findOrFail($payroll);
+        $data = $row->toArray();
+        if ($request->user()->isAdmin()) {
+            $employee = Employee::withTrashed()->findOrFail($row->employee_id);
+            $position = $employee->position()->withTrashed()->first();
+            $current = $inputs->collect($row->payrollPeriod, $employee, $row->pay_basis, $position);
+            $data['calculation_inputs'] = $row->calculation_inputs;
+            $data['source_changed'] = $row->source_hash === null ? null : $row->source_hash !== $inputs->hash($current);
+        }
+
+        return $this->successResponse($data);
+    }
+
+    public function store(Request $request, PayrollInputs $inputs)
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+        $data = $request->validate([
+            'payroll_period_id' => ['required', 'integer', 'min:1'],
+            'employee_id' => ['required', 'integer', 'min:1'],
+            'payroll_store_id' => ['required', 'integer', 'min:1'],
+            'pay_basis' => ['required', Rule::in(['hourly', 'fixed'])],
+            'period_rate' => ['nullable', 'integer', 'min:0', 'max:999999999999999'],
+            'manual_fixed_amount' => ['nullable', 'integer', 'min:0', 'max:999999999999999', 'prohibited_unless:pay_basis,fixed'],
+            'compensation_reason' => ['nullable', 'required_with:period_rate,manual_fixed_amount', 'string', 'max:1000'],
+            'allowances' => ['sometimes', 'integer', 'min:0', 'max:999999999999999'],
+            'deductions' => ['sometimes', 'integer', 'min:0', 'max:999999999999999'],
+            'adjustment_reason' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $payroll = DB::transaction(function () use ($data, $inputs, $request) {
+            $period = PayrollPeriod::lockForUpdate()->findOrFail($data['payroll_period_id']);
+            $employee = Employee::withTrashed()->lockForUpdate()->findOrFail($data['employee_id']);
+            abort_if($period->status !== 'open', 422, 'Kỳ lương đã đóng.');
+            abort_if($employee->hire_date?->gt($period->end_date), 422, 'Nhân viên chưa vào làm trong kỳ này.');
+
+            $keys = ['employee_id' => $employee->id];
+            $existing = $period->payrolls()->where($keys)->lockForUpdate()->first();
+            abort_if($existing && $existing->status !== 'draft', 422, 'Chỉ có thể tính lại bảng lương nháp.');
+
+            $position = Position::withTrashed()->lockForUpdate()->find($employee->position_id);
+            $store = Store::withTrashed()->findOrFail($data['payroll_store_id']);
+            $current = $inputs->collect($period, $employee, $data['pay_basis'], $position);
+            $seconds = $current['seconds'];
+            $rate = isset($data['period_rate']) ? (string) $data['period_rate'] : null;
+            $manualAmount = isset($data['manual_fixed_amount']) ? (string) $data['manual_fixed_amount'] : null;
+            $hourly = $data['pay_basis'] === 'hourly';
+            $fullMonth = $period->start_date->isSameDay($period->start_date->copy()->startOfMonth())
+                && $period->end_date->isSameDay($period->start_date->copy()->endOfMonth());
+            $employmentReview = ! $employee->hire_date || $employee->hire_date->gt($period->start_date)
+                || (! $employee->is_active && ! $employee->deleted_at)
+                || ($employee->deleted_at && $employee->deleted_at->setTimezone(config('attendance.timezone'))->toDateString() <= $current['end_date']);
+
+            $previousInputs = $existing?->calculation_inputs;
+            $compensationChanged = ($previousInputs['compensation_change_seen'] ?? false)
+                || ($previousInputs && ($existing->pay_basis !== $data['pay_basis']
+                    || $previousInputs['position_id'] !== $current['position_id']
+                    || $previousInputs['current_position_rate'] !== $current['current_position_rate']));
+            $issues = $current['issues'];
+            if ($rate === null && $manualAmount === null) {
+                $issues[] = ['reason' => 'missing_historical_compensation'];
+            }
+            if (! $hourly && $manualAmount === null && (! $fullMonth || $employmentReview || $compensationChanged)) {
+                $issues[] = ['reason' => 'manual_fixed_review_required'];
+            }
+
+            $base = $hourly
+                ? BigDecimal::of($rate ?? 0)->multipliedBy($seconds)->dividedBy(3600, 0, RoundingMode::HalfUp)
+                : BigDecimal::of($manualAmount ?? $rate ?? 0);
+            $allowances = $data['allowances'] ?? 0;
+            $deductions = $data['deductions'] ?? 0;
+            if (($allowances > 0 || $deductions > 0) && blank($data['adjustment_reason'] ?? null)) {
+                throw ValidationException::withMessages(['adjustment_reason' => 'Nhập lý do phụ cấp hoặc khấu trừ.']);
+            }
+            $total = $base->plus($allowances)->minus($deductions);
+            abort_if($total->isNegative() || $total->isGreaterThan('999999999999999')
+                || $base->isGreaterThan('999999999999999'), 422, 'Số tiền lương vượt giới hạn cho phép.');
+
+            $row = $period->payrolls()->updateOrCreate($keys, [
+                'store_id' => $store->id,
+                'actual_work_seconds' => $seconds,
+                'pay_basis' => $data['pay_basis'],
+                'hourly_rate' => $hourly ? $rate : null,
+                'base_salary' => (string) $base,
+                'overtime_pay' => 0,
+                'allowances' => $allowances,
+                'deductions' => $deductions,
+                'total_salary' => (string) $total,
+                'source_hash' => $inputs->hash($current),
+                'calculation_inputs' => [
+                    ...$current,
+                    'issues' => $issues,
+                    'compensation_change_seen' => $compensationChanged,
+                    'zero_rate' => ($manualAmount ?? $rate) === '0',
+                    'payroll_store_id' => $store->id,
+                    'payroll_store_name' => $store->name,
+                    'period_rate' => $rate,
+                    'manual_fixed_amount' => $manualAmount,
+                    'compensation_reason' => $data['compensation_reason'] ?? null,
+                    'adjustment_reason' => $data['adjustment_reason'] ?? null,
+                ],
+                'status' => 'draft',
+            ]);
+            if ($existing?->review_version !== $row->review_version) {
+                $this->audit($request, $row, 'calculated', $existing);
+            }
+
+            return $row;
+        }, 3);
+
+        return $this->successResponse($payroll, $payroll->wasRecentlyCreated ? 201 : 200);
+    }
+
+    public function update(Request $request, int $payroll, PayrollInputs $inputs)
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+        $data = $request->validate([
+            'status' => ['required', Rule::in(['confirmed', 'paid'])],
+            'review_version' => ['required_if:status,confirmed', 'string', 'size:64'],
+        ]);
+        $status = $data['status'];
+        $target = Payroll::findOrFail($payroll);
+
+        return $this->successResponse(DB::transaction(function () use ($target, $status, $data, $request, $inputs) {
+            $period = PayrollPeriod::lockForUpdate()->findOrFail($target->payroll_period_id);
+            $employee = Employee::withTrashed()->lockForUpdate()->findOrFail($target->employee_id);
+            $row = Payroll::lockForUpdate()->findOrFail($target->id);
+            if ($row->status === $status) {
+                return $row;
+            }
+
+            abort_if($period->status === 'locked' || $row->status !== ($status === 'confirmed' ? 'draft' : 'confirmed'),
+                422, 'Không thể chuyển trạng thái bảng lương.');
+            if ($status === 'confirmed') {
+                abort_if($row->review_version !== $data['review_version'], 409, 'Bảng lương nháp đã thay đổi. Hãy mở lại để kiểm tra.');
+                $this->confirmInputs($row, $period, $employee, $inputs);
+            }
+
+            $previous = clone $row;
+            $row->update(['status' => $status]);
+            $this->audit($request, $row, $status, $previous);
+
+            return $row;
+        }, 3));
+    }
+
+    private function confirmInputs(Payroll $row, PayrollPeriod $period, Employee $employee, PayrollInputs $inputs): void
+    {
+        $position = Position::withTrashed()->lockForUpdate()->find($employee->position_id);
+        $current = $inputs->collect($period, $employee, $row->pay_basis, $position);
+        abort_if($row->source_hash !== $inputs->hash($current), 409,
+            'Dữ liệu nguồn đã thay đổi. Hãy tính lại bảng lương trước khi xác nhận.');
+        abort_if($row->calculation_inputs['issues'] !== [], 422, 'Cần đối soát chấm công hoặc thông tin lương trước khi xác nhận.');
+
+        $overlap = Payroll::where('employee_id', $employee->id)
+            ->whereKeyNot($row->id)->whereIn('status', ['confirmed', 'paid'])
+            ->whereHas('payrollPeriod', fn ($query) => $query
+                ->whereDate('start_date', '<=', $current['end_date'])->whereDate('end_date', '>=', $current['start_date']))->exists();
+        abort_if($overlap, 422, 'Nhân viên đã có bảng lương được xác nhận trong khoảng ngày này.');
+
+        $ids = array_column($current['attendance'], 'id');
+        if ($ids !== []) {
+            abort_if(DB::table('payroll_attendance_allocations')->whereIn('attendance_id', $ids)->exists(),
+                422, 'Lượt chấm công đã được tính trong một bảng lương khác.');
+            DB::table('payroll_attendance_allocations')->insert(array_map(
+                fn (int $id) => ['attendance_id' => $id, 'payroll_id' => $row->id], $ids
+            ));
+        }
+    }
+
+    private function audit(Request $request, Payroll $row, string $action, ?Payroll $previous): void
+    {
+        AuditLog::create([
+            'user_id' => $request->user()->id,
+            'table_name' => 'payrolls',
+            'record_id' => $row->id,
+            'action' => "payrolls.$action",
+            'old_values' => $previous?->getAttributes(),
+            'new_values' => $row->getAttributes(),
+            'ip_address' => $request->ip(),
+        ]);
+    }
 }

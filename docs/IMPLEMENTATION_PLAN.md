@@ -2,13 +2,15 @@
 
 ## Trạng thái hiện tại
 
+**Đã nghiệm thu Phase 5.** Mốc kiểm tra build và phụ thuộc dùng baseline `ef6e1a8`.
+
 | Phase | Tên | Trạng thái | Ghi chú |
 |-------|-----|-----------|---------|
 | Phase 1 | Project Initialization | **HOÀN TẤT** | Khởi tạo repo, Docker, Next.js, Laravel |
 | Phase 2 | Foundation | **HOÀN TẤT** | DB schema, Auth, RBAC, Design system, Layout |
 | Phase 3 | Core Management | Chưa bắt đầu | Employee, Store, Position |
 | Phase 4 | Workforce Management | Hoàn thành đến 4C | Shift, Schedule, Attendance, Leave, Shift Exchange |
-| Phase 5 | Payroll and Reports | Chưa bắt đầu | Payroll, Reports, Dashboard statistics |
+| Phase 5 | Payroll and Reports | **HOÀN TẤT** | F09, F10 và F17 |
 | Phase 6 | Employee Portal | Chưa bắt đầu | Profile, Schedule, Attendance, Requests, Payroll |
 | Phase 7 | Testing and Deployment | Chưa bắt đầu | Unit/Feature tests, Responsive UI, Build, Docs |
 
@@ -72,8 +74,10 @@ Sau khi xong Phase 2, dừng lại để người dùng kiểm tra giao diện v
 ## Phase 5 — Payroll and Reports
 
 - F09: Payroll (kỳ lương, tổng hợp, Draft/Confirmed/Paid). Dùng điều kiện chung `AttendanceClock::applyPayrollEligibility()` trước khi tổng hợp giờ thực tế. Loại bỏ bản ghi còn cần đối soát, bao gồm khoảng giờ thực tế giao với kỳ nghỉ đã duyệt, ngay cả khi kỳ nghỉ ở cửa hàng khác hoặc ngoài kỳ truy vấn.
-- F10: Reports (biểu đồ, lọc theo khoảng thời gian)
-- Dashboard statistics (tổng số nhân viên, cửa hàng, chấm công đúng giờ...)
+- F10: Báo cáo có khoảng lọc, phạm vi cửa hàng, biểu đồ ca và chấm công, thống kê nghỉ phép và tiền lương theo trạng thái. Dashboard bổ sung ca hoàn tất có giờ vào đúng hạn.
+- F17: Nhân viên xem bảng lương đã xác nhận hoặc thanh toán của mình.
+- [Quy tắc lương](REQUIREMENTS.md#phase-5--tính-lương-và-báo-cáo) và [API Phase 5](payroll-api.md) ghi rõ dữ liệu nguồn, đối soát và thao tác được phép.
+- Đã kiểm tra Laravel, rollback và áp dụng lại migration trên MySQL 8, các ca tranh chấp khi xác nhận, Webpack production và ba vai trò trong Chromium. Quản lý xem báo cáo vận hành theo cửa hàng; admin quản lý lương và xem báo cáo tài chính.
 
 ## Phase 6 — Employee Portal
 
@@ -81,7 +85,7 @@ Sau khi xong Phase 2, dừng lại để người dùng kiểm tra giao diện v
 - F14: Lịch làm việc cá nhân
 - F15: Chấm công cá nhân (check-in/out)
 - F16: Đăng ký nghỉ phép
-- F17: Xem bảng lương cá nhân
+- [x] F17 — Xem bảng lương cá nhân đã xác nhận hoặc thanh toán, triển khai trong Phase 5.
 
 ## Phase 7 — Testing and Deployment
 

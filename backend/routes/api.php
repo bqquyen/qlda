@@ -61,8 +61,10 @@ Route::middleware(['auth:sanctum', EnsureAccountEligible::class])->group(functio
             Route::patch('/{record}/decision', 'decide')->name('decide');
         });
     }
-    Route::apiResource('payroll-periods', \App\Http\Controllers\Api\V1\PayrollPeriodController::class);
-    Route::apiResource('payrolls', \App\Http\Controllers\Api\V1\PayrollController::class);
+    Route::apiResource('payroll-periods', \App\Http\Controllers\Api\V1\PayrollPeriodController::class)
+        ->only(['index', 'store', 'update'])->parameters(['payroll-periods' => 'period']);
+    Route::apiResource('payrolls', \App\Http\Controllers\Api\V1\PayrollController::class)
+        ->only(['index', 'store', 'show', 'update']);
     Route::get('reports/stats', [\App\Http\Controllers\Api\V1\ReportController::class, 'stats']);
     Route::prefix('profile')->group(function () {
         Route::get('/', [ProfileController::class, 'show']);

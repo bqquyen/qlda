@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { StatCard } from '@/components/ui/stat-card';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
 import { Users, Store, Clock, FileCheck } from 'lucide-react';
 import { api, apiError } from '@/lib/api';
 
@@ -15,6 +14,8 @@ interface DashboardStats {
   inactive?: number;
   schedules: number;
   attendance_completed: number;
+  attendance_on_time: number;
+  payroll_available: boolean;
   leave_pending: number;
   exchange_pending: number;
 }
@@ -87,26 +88,24 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent className='pt-0'>
             <p>{data.attendance_completed} ca đã hoàn tất</p>
+            <p>{data.attendance_on_time} ca hoàn tất và vào đúng giờ</p>
           </CardContent>
           <CardFooter>
             <Link href='/attendance' className='w-full text-sm text-brand-ink hover:underline font-medium'>Xem chấm công</Link>
           </CardFooter>
         </Card>
 
-        <Card className='flex flex-col'>
+        {data.payroll_available && <Card className='flex flex-col'>
           <CardHeader>
             <CardTitle className='text-sm font-semibold text-foreground'>Bảng lương</CardTitle>
             <CardDescription className='text-xs text-muted-foreground'>
-              Quản lý bảng lương nhân viên
+              Xem lương theo kỳ
             </CardDescription>
           </CardHeader>
-          <CardContent className='pt-0'>
-            <EmptyState title='Chưa có dữ liệu' description='Tính năng bảng lương sẽ được triển khai trong Phase 5' />
-          </CardContent>
           <CardFooter>
-            <button className='w-full text-sm text-brand-ink hover:underline font-medium'>Xem tất cả</button>
+            <Link href='/payroll' className='w-full text-sm text-brand-ink hover:underline font-medium'>Xem bảng lương</Link>
           </CardFooter>
-        </Card>
+        </Card>}
       </div>
     </div>
   );

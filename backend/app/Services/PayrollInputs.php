@@ -1,0 +1,131 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Attendance;
+use App\Models\Employee;
+use App\Models\LeaveRequest;
+use App\Models\PayrollPeriod;
+use App\Models\Position;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
+
+class PayrollInputs
+{
+    public function __construct(private AttendanceClock $clock) {}
+
+    public function collect(PayrollPeriod $period, Employee $employee, ?string $basis, ?Position $position): array
+    {
+        $start = $period->start_date->toDateString();
+        $end = $period->end_date->toDateString();
+        $timezone = config('attendance.timezone');
+        $startUtc = CarbonImmutable::parse($start, $timezone)->utc();
+        $endUtc = CarbonImmutable::parse($end, $timezone)->addDay()->utc();
+
+        $overlappingAttendance = $this->clock->overlappingIntervals();
+        $overlappingLeave = $this->clock->overlappingApprovedLeave();
+        $eligible = $this->clock->applyPayrollEligibility(
+            Attendance::where('attendances.employee_id', $employee->id)->select('attendances.id')
+        );
+        $candidates = Attendance::query()
+            ->leftJoinSub($eligible, 'eligible_attendance', 'eligible_attendance.id', '=', 'attendances.id')
+            ->leftJoin('work_schedules as source_schedule', 'source_schedule.id', '=', 'attendances.work_schedule_id')
+            ->where(fn (Builder $query) => $query->where('attendances.employee_id', $employee->id)
+                ->orWhere('source_schedule.employee_id', $employee->id))
+            ->where(function (Builder $query) use ($start, $end, $startUtc, $endUtc) {
+                $query->where(fn (Builder $linked) => $linked->whereDate('source_schedule.work_date', '>=', $start)
+                    ->whereDate('source_schedule.work_date', '<=', $end))
+                    ->orWhere(function (Builder $unlinked) use ($startUtc, $endUtc) {
+                        $unlinked->whereNull('source_schedule.id')->where(function (Builder $actual) use ($startUtc, $endUtc) {
+                            $actual->where(fn (Builder $in) => $in->where('attendances.check_in_at', '>=', $startUtc)
+                                ->where('attendances.check_in_at', '<', $endUtc))
+                                ->orWhere(fn (Builder $out) => $out->where('attendances.check_out_at', '>', $startUtc)
+                                    ->where('attendances.check_out_at', '<', $endUtc))
+                                ->orWhere(fn (Builder $spanning) => $spanning->where('attendances.check_in_at', '<', $startUtc)
+                                    ->where('attendances.check_out_at', '>=', $endUtc));
+                        });
+                    });
+            })
+            ->select('attendances.*', 'source_schedule.work_date', 'source_schedule.store_id', 'source_schedule.status as schedule_status',
+                'source_schedule.employee_id as scheduled_employee_id', 'source_schedule.shift_id as scheduled_shift_id',
+                'eligible_attendance.id as eligible_attendance_id')
+            ->selectRaw('EXISTS ('.$overlappingAttendance->toSql().') AS has_actual_overlap', $overlappingAttendance->getBindings())
+            ->selectRaw('EXISTS ('.$overlappingLeave->toSql().') AS has_approved_leave_overlap', $overlappingLeave->getBindings())
+            ->orderBy('attendances.id');
+        $attendance = [];
+        $issues = [];
+        $seconds = 0;
+        foreach ($candidates->cursor() as $row) {
+            if ($row->check_in_at === null && $row->check_out_at === null && $row->schedule_status === 'cancelled') {
+                continue;
+            }
+            $included = $row->eligible_attendance_id !== null;
+            $duration = $included ? $row->check_out_at->timestamp - $row->check_in_at->timestamp : null;
+            $attendance[] = [
+                'id' => $row->id,
+                'revision' => $row->revision,
+                'schedule_id' => $row->work_schedule_id,
+                'work_date' => $row->work_date === null ? null : substr($row->work_date, 0, 10),
+                'store_id' => $row->store_id,
+                'shift_id' => $row->shift_id,
+                'scheduled_shift_id' => $row->scheduled_shift_id,
+                'scheduled_employee_id' => $row->scheduled_employee_id,
+                'schedule_status' => $included ? null : $row->schedule_status,
+                'check_in_at' => $row->check_in_at?->toIso8601String(),
+                'check_out_at' => $row->check_out_at?->toIso8601String(),
+                'overtime_minutes' => $row->overtime_minutes,
+                'seconds' => $duration,
+            ];
+            $seconds += $duration ?? 0;
+            if (! $included) {
+                $issues[] = [
+                    'attendance_id' => $row->id,
+                    'reason' => $this->clock->reconciliationReason($row) ?? match (true) {
+                        $row->work_date === null => 'unlinked_attendance',
+                        $row->check_out_at === null && $row->check_in_at !== null => 'missing_checkout',
+                        default => 'ineligible_attendance',
+                    },
+                ];
+            }
+        }
+
+        return [
+            'version' => 1,
+            'start_date' => $start,
+            'end_date' => $end,
+            'employee_id' => $employee->id,
+            'employee_code' => $employee->employee_code,
+            'employee_name' => $employee->user()->withTrashed()->value('name'),
+            'store_id' => $employee->store_id,
+            'store_name' => $employee->store()->withTrashed()->value('name'),
+            'position_id' => $position?->id,
+            'hire_date' => $employee->hire_date?->toDateString(),
+            'employment_active' => $employee->is_active,
+            'deleted_at' => $employee->deleted_at?->toIso8601String(),
+            'basis' => $basis,
+            'current_position_rate' => match ($basis) {
+                'hourly' => $position?->hourly_rate,
+                'fixed' => $position?->base_salary,
+                default => null,
+            },
+            'attendance' => $attendance,
+            'approved_leave' => LeaveRequest::where('employee_id', $employee->id)->where('status', 'approved')
+                ->whereDate('start_date', '<=', $end)->whereDate('end_date', '>=', $start)
+                ->orderBy('id')->get(['id', 'store_id', 'start_date', 'end_date', 'leave_type'])
+                ->map(fn (LeaveRequest $leave) => [
+                    'id' => $leave->id,
+                    'store_id' => $leave->store_id,
+                    'start_date' => $leave->start_date->toDateString(),
+                    'end_date' => $leave->end_date->toDateString(),
+                    'type' => $leave->leave_type,
+                ])->all(),
+            'issues' => $issues,
+            'seconds' => $seconds,
+        ];
+    }
+
+    public function hash(array $inputs): string
+    {
+        return hash('sha256', json_encode($inputs, JSON_THROW_ON_ERROR));
+    }
+}

@@ -49,6 +49,8 @@ class DashboardController extends BaseController
             ...$stats,
             'schedules' => $schedules->count(),
             'attendance_completed' => $completed->count(),
+            'payroll_available' => $user->isAdmin() || $user->isEmployee(),
+            'attendance_on_time' => $completed->where('attendances.late_minutes', 0)->count(),
             'leave_pending' => $scope->scope(LeaveRequest::query(), $user)->where('status', 'pending')->count(),
             'exchange_pending' => $scope->scope(ShiftExchangeRequest::query(), $user)->whereIn('status', ['pending', 'accepted'])->count(),
         ]);
