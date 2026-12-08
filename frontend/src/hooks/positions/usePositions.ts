@@ -5,8 +5,8 @@ export interface Position {
   id: number;
   name: string;
   code: string;
-  base_salary: number;
-  hourly_rate: number;
+  base_salary?: string;
+  hourly_rate?: string;
   description: string | null;
   is_active: boolean;
   employee_count: number;
@@ -71,8 +71,8 @@ export function usePositionMutations() {
   const createPosition = async (data: {
     name: string;
     code: string;
-    base_salary: number;
-    hourly_rate: number;
+    base_salary: string;
+    hourly_rate: string;
     description?: string;
     is_active?: boolean;
   }) => {
@@ -86,8 +86,8 @@ export function usePositionMutations() {
     data: {
       name?: string;
       code?: string;
-      base_salary?: number;
-      hourly_rate?: number;
+      base_salary?: string;
+      hourly_rate?: string;
       description?: string;
       is_active?: boolean;
     },

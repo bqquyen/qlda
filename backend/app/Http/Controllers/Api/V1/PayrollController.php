@@ -9,6 +9,7 @@ use App\Models\PayrollPeriod;
 use App\Models\Position;
 use App\Models\Store;
 use App\Policies\PayrollPolicy;
+use App\Rules\WholeVnd;
 use App\Services\PayrollInputs;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
@@ -43,6 +44,12 @@ class PayrollController extends BaseController
             $position = $employee->position()->withTrashed()->first();
             $current = $inputs->collect($row->payrollPeriod, $employee, $row->pay_basis, $position);
             $data['calculation_inputs'] = $row->calculation_inputs;
+            $data['confirmation_blocker'] = $row->status === 'draft' ? $inputs->confirmationBlocker($current) : null;
+            if (($row->calculation_inputs['version'] ?? null) === 1 && $row->status !== 'draft') {
+                unset($current['schedules'], $current['period_ends_at'], $current['unfinished_until'], $current['compensation_history']);
+                $current['version'] = 1;
+                $current['issues'] = array_values(array_filter($current['issues'], fn ($issue) => $issue['reason'] !== 'schedule_attendance_missing'));
+            }
             $data['source_changed'] = $row->source_hash === null ? null : $row->source_hash !== $inputs->hash($current);
         }
 
@@ -57,11 +64,11 @@ class PayrollController extends BaseController
             'employee_id' => ['required', 'integer', 'min:1'],
             'payroll_store_id' => ['required', 'integer', 'min:1'],
             'pay_basis' => ['required', Rule::in(['hourly', 'fixed'])],
-            'period_rate' => ['nullable', 'integer', 'min:0', 'max:999999999999999'],
-            'manual_fixed_amount' => ['nullable', 'integer', 'min:0', 'max:999999999999999', 'prohibited_unless:pay_basis,fixed'],
+            'period_rate' => ['sometimes', new WholeVnd(allowNull: true)],
+            'manual_fixed_amount' => ['sometimes', new WholeVnd(allowNull: true), 'prohibited_unless:pay_basis,fixed'],
             'compensation_reason' => ['nullable', 'required_with:period_rate,manual_fixed_amount', 'string', 'max:1000'],
-            'allowances' => ['sometimes', 'integer', 'min:0', 'max:999999999999999'],
-            'deductions' => ['sometimes', 'integer', 'min:0', 'max:999999999999999'],
+            'allowances' => ['sometimes', new WholeVnd],
+            'deductions' => ['sometimes', new WholeVnd],
             'adjustment_reason' => ['nullable', 'string', 'max:1000'],
         ]);
 
@@ -79,39 +86,47 @@ class PayrollController extends BaseController
             $store = Store::withTrashed()->findOrFail($data['payroll_store_id']);
             $current = $inputs->collect($period, $employee, $data['pay_basis'], $position);
             $seconds = $current['seconds'];
-            $rate = isset($data['period_rate']) ? (string) $data['period_rate'] : null;
-            $manualAmount = isset($data['manual_fixed_amount']) ? (string) $data['manual_fixed_amount'] : null;
+            $rate = isset($data['period_rate']) ? WholeVnd::canonical($data['period_rate']) : null;
+            $manualAmount = isset($data['manual_fixed_amount']) ? WholeVnd::canonical($data['manual_fixed_amount']) : null;
             $hourly = $data['pay_basis'] === 'hourly';
             $fullMonth = $period->start_date->isSameDay($period->start_date->copy()->startOfMonth())
                 && $period->end_date->isSameDay($period->start_date->copy()->endOfMonth());
-            $employmentReview = ! $employee->hire_date || $employee->hire_date->gt($period->start_date)
-                || (! $employee->is_active && ! $employee->deleted_at)
-                || ($employee->deleted_at && $employee->deleted_at->setTimezone(config('attendance.timezone'))->toDateString() <= $current['end_date']);
-
             $previousInputs = $existing?->calculation_inputs;
             $compensationChanged = ($previousInputs['compensation_change_seen'] ?? false)
                 || ($previousInputs && ($existing->pay_basis !== $data['pay_basis']
                     || $previousInputs['position_id'] !== $current['position_id']
                     || $previousInputs['current_position_rate'] !== $current['current_position_rate']));
+            $evidence = $current['compensation_history'];
+            $compensationChanged = $compensationChanged || $evidence['changed'];
             $issues = $current['issues'];
+            if ($manualAmount === null && $evidence['uniform']) {
+                if ($rate === null) {
+                    $rate = $evidence['rate'];
+                } elseif ($rate !== $evidence['rate'] && ($hourly || ! $compensationChanged)) {
+                    $issues[] = ['reason' => 'historical_rate_mismatch'];
+                }
+            }
+            if ($hourly && $evidence['changed']) {
+                $issues[] = ['reason' => 'hourly_history_ambiguous'];
+            }
             if ($rate === null && $manualAmount === null) {
                 $issues[] = ['reason' => 'missing_historical_compensation'];
             }
-            if (! $hourly && $manualAmount === null && (! $fullMonth || $employmentReview || $compensationChanged)) {
+            if (! $hourly && $manualAmount === null && (! $fullMonth || $compensationChanged || ! $evidence['uniform'])) {
                 $issues[] = ['reason' => 'manual_fixed_review_required'];
             }
 
             $base = $hourly
                 ? BigDecimal::of($rate ?? 0)->multipliedBy($seconds)->dividedBy(3600, 0, RoundingMode::HalfUp)
                 : BigDecimal::of($manualAmount ?? $rate ?? 0);
-            $allowances = $data['allowances'] ?? 0;
-            $deductions = $data['deductions'] ?? 0;
+            $allowances = WholeVnd::canonical($data['allowances'] ?? 0);
+            $deductions = WholeVnd::canonical($data['deductions'] ?? 0);
             if (($allowances > 0 || $deductions > 0) && blank($data['adjustment_reason'] ?? null)) {
                 throw ValidationException::withMessages(['adjustment_reason' => 'Nhập lý do phụ cấp hoặc khấu trừ.']);
             }
             $total = $base->plus($allowances)->minus($deductions);
-            abort_if($total->isNegative() || $total->isGreaterThan('999999999999999')
-                || $base->isGreaterThan('999999999999999'), 422, 'Số tiền lương vượt giới hạn cho phép.');
+            abort_if($total->isNegative() || $total->isGreaterThan(WholeVnd::MAX)
+                || $base->isGreaterThan(WholeVnd::MAX), 422, 'Số tiền lương vượt giới hạn cho phép.');
 
             $row = $period->payrolls()->updateOrCreate($keys, [
                 'store_id' => $store->id,
@@ -185,6 +200,13 @@ class PayrollController extends BaseController
     {
         $position = Position::withTrashed()->lockForUpdate()->find($employee->position_id);
         $current = $inputs->collect($period, $employee, $row->pay_basis, $position);
+        $blocker = $inputs->confirmationBlocker($current);
+        if ($blocker !== null) {
+            throw ValidationException::withMessages(['status' => match ($blocker) {
+                'payroll_period_open' => 'Kỳ lương chưa kết thúc theo giờ Việt Nam.',
+                default => 'Ca làm chưa kết thúc hoặc vẫn còn thời gian chấm công ra, kể cả ca qua đêm.',
+            }]);
+        }
         abort_if($row->source_hash !== $inputs->hash($current), 409,
             'Dữ liệu nguồn đã thay đổi. Hãy tính lại bảng lương trước khi xác nhận.');
         abort_if($row->calculation_inputs['issues'] !== [], 422, 'Cần đối soát chấm công hoặc thông tin lương trước khi xác nhận.');

@@ -18,3 +18,10 @@ Tạo nháp với `payroll_period_id`, `employee_id`, `payroll_store_id` đã x�
 Bản nháp có thể lưu khi dữ liệu nguồn cần đối soát. `reconciliation_count` và chi tiết `calculation_inputs.issues` cho admin biết mục cần xử lý trước khi xác nhận. `zero_rate` phân biệt mức 0 đã xác minh với khoản cần đối soát. Trạng thái xác nhận trả 409 nếu bản nháp hoặc nguồn thay đổi và 422 nếu còn mục cần đối soát hay thời gian đã được tính trong bảng khác.
 
 Báo cáo chấm công nhóm theo ngày của lịch. Chỉ ca đủ điều kiện mới được tính hoàn tất, và mục đúng giờ là số ca hoàn tất có `late_minutes = 0`. Thống kê nghỉ phép đếm các yêu cầu giao với khoảng lọc. Số nhân viên là ảnh chụp hiện tại. Báo cáo tài chính cộng toàn bộ số tiền của kỳ giao với khoảng lọc theo cửa hàng trên bản chụp bảng lương. Trả riêng số đã xác nhận và số đã ghi thanh toán, bỏ bản nháp. Quản lý chỉ nhận số liệu vận hành của cửa hàng được phân công; trường `payroll` trả `null` và các API bảng lương trả 403.
+
+### Xác nhận kỳ và chứng cứ lương (Phase 5.1)
+
+- Bản nháp trả `period_ends_at` và `unfinished_until` dưới dạng thời điểm ISO 8601. Chi tiết cho admin trả thêm `confirmation_blocker` nếu kỳ còn mở hoặc ca chưa hoàn tất. Xác nhận kiểm tra lại trạng thái bên trong giao dịch. Mức lương nhập tay vẫn phải chờ kết thúc kỳ và đối soát chấm công.
+- Admin có thể khai báo `pay_basis` bằng `hourly`, `fixed` hoặc `null` khi tạo/cập nhật nhân viên. Lưu tại thời điểm thao tác. Đối với chức vụ cũ, admin có thể lưu lại cả hai mức lương hiện tại để thiết lập bằng chứng từ thời điểm xác minh.
+- Trường `period_rate` có thể bỏ trống khi lịch sử xác minh mức đồng nhất. Với lương cố định thiếu bằng chứng hoặc có biến động trong kỳ, dùng `manual_fixed_amount` và `compensation_reason`. Lương giờ có bằng chứng về nhiều mức áp dụng bị giữ ở trạng thái nháp. Chi tiết tính lương lưu mã sự kiện, thời điểm có hiệu lực và người thao tác trong `compensation_history`.
+- API chức vụ, nhân viên, đăng nhập và hồ sơ ẩn trường tiền lương trong dữ liệu dành cho quản lý và nhân viên. Sắp xếp chức vụ theo lương chỉ dành cho admin. Sắp xếp, tìm kiếm và bộ lọc vận hành theo tên, mã và cửa hàng tiếp tục hoạt động.

@@ -139,3 +139,16 @@ Không triển khai: bán hàng/POS, quản lý thực đơn, kho hàng, nguyên
 - Phụ cấp hoặc khấu trừ thủ công dùng số nguyên VND, yêu cầu lý do và lưu người thao tác cùng giá trị cũ và mới trong audit. Tổng lương bằng lương theo quy tắc đã chọn cộng phụ cấp rồi trừ khấu trừ. Các quy tắc này phục vụ đồ án HRM.
 - Trạng thái bảng lương theo F09 là `draft → confirmed → paid`. Bản nháp có thể tính lại. Chặn xác nhận nếu còn dữ liệu chưa đủ điều kiện hoặc nguồn đã thay đổi. Các trạng thái sau xác nhận giữ nguyên số tiền và nguồn đã chụp. Ghi nhận thanh toán là thao tác cập nhật trạng thái có audit.
 - Admin quản lý kỳ và bảng lương, xác nhận, ghi nhận thanh toán và xem số liệu tài chính. Theo F17, nhân viên chỉ xem bảng lương của mình sau khi xác nhận. Quản lý chỉ xem báo cáo vận hành của cửa hàng được phân công. Xem [API tính lương và báo cáo](payroll-api.md) để biết quyền và quy trình xác minh.
+
+### Phase 5.1 — Bảo mật và toàn vẹn bảng lương
+
+| Dữ liệu và thao tác | ADMIN | MANAGER | EMPLOYEE |
+|---|---|---|---|
+| Mức lương chức vụ, loại lương nhân viên và cấu hình liên quan | Xem và cập nhật | Chỉ xem thông tin vận hành của chức vụ và nhân viên trong phạm vi quyền | Chỉ xem thông tin hồ sơ được phép, không có cấu hình lương |
+| Tạo, tính lại, xác nhận và ghi nhận thanh toán bảng lương | Có | Không | Không |
+| Bảng lương cá nhân | Theo quyền quản trị | Không | Chỉ bảng đã xác nhận hoặc thanh toán của mình |
+| Báo cáo | Vận hành và tài chính | Vận hành của cửa hàng được phân công, không có số liệu lương | Không |
+
+- Lưu nháp trước khi kết thúc kỳ. Xác nhận từ 00:00 ngày sau ngày kết thúc theo giờ Việt Nam, sau khi ca liên quan đã đủ dữ liệu. Ca qua đêm thuộc toàn bộ ngày lịch phân công. Ca chưa chấm công hoặc chưa có giờ ra vẫn chặn xác nhận trong cửa sổ xử lý. Khi hết cửa sổ, ca chưa vào hợp lệ có thể tính là vắng; ca có giờ vào mà thiếu giờ ra phải đối soát. Ca hủy đúng quy trình và phép đã duyệt không sinh giờ lương.
+- Mức lương theo tháng chỉ được tính tự động khi bản ghi có hiệu lực chứng minh cả kỳ có cùng loại lương, chức vụ, mức lương và thời gian làm việc đủ tháng. Thiếu bằng chứng hoặc có thay đổi trong kỳ thì admin nhập số lương cố định đã duyệt và lý do. Bằng chứng mức lương giờ đã xác minh có thể được nhập cho hồ sơ cũ nếu chưa có lịch sử và không có thay đổi đã ghi nhận làm mâu thuẫn với đơn giá duy nhất. Khi có nhiều mức lương giờ hoặc mâu thuẫn về cách áp dụng, chặn xác nhận để đối soát; phạm vi Phase 5.1 chưa có quy tắc phân bổ theo từng đoạn.
+- Trường tiền tệ nhận JSON số nguyên không âm hoặc chuỗi chữ số, với giới hạn 999.999.999.999.999 ₫. Chuẩn hóa số 0 ở đầu. Các giá trị boolean, số thực, chuỗi có dấu, số dạng mũ và đầu vào sai định dạng bị từ chối. Mức lương 0 có cảnh báo; thiếu mức lương cần xác minh.

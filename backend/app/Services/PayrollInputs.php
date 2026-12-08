@@ -7,12 +7,13 @@ use App\Models\Employee;
 use App\Models\LeaveRequest;
 use App\Models\PayrollPeriod;
 use App\Models\Position;
+use App\Models\WorkSchedule;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 
 class PayrollInputs
 {
-    public function __construct(private AttendanceClock $clock) {}
+    public function __construct(private AttendanceClock $clock, private CompensationHistory $history) {}
 
     public function collect(PayrollPeriod $period, Employee $employee, ?string $basis, ?Position $position): array
     {
@@ -89,8 +90,33 @@ class PayrollInputs
             }
         }
 
+        $schedules = [];
+        $unfinishedUntil = null;
+        $assigned = WorkSchedule::where('employee_id', $employee->id)->whereBetween('work_date', [$start, $end])
+            ->with(['shift', 'attendance'])->orderBy('id')->get();
+        foreach ($assigned as $schedule) {
+            [$startsAt, $endsAt] = $this->clock->interval($schedule);
+            $record = $this->clock->record($schedule);
+            $schedules[] = [
+                'id' => $schedule->id, 'version' => $schedule->attendance_version,
+                'date' => $schedule->work_date->toDateString(), 'status' => $schedule->status,
+                'shift_id' => $schedule->shift_id, 'store_id' => $schedule->store_id,
+                'starts_at' => $startsAt->toIso8601String(), 'ends_at' => $endsAt->toIso8601String(),
+            ];
+            if ($schedule->status === 'cancelled') {
+                continue;
+            }
+            $deadline = $record?->check_out_at ?? $this->clock->closesAt($endsAt)->addSecond();
+            if ($unfinishedUntil === null || $deadline->gt($unfinishedUntil)) {
+                $unfinishedUntil = $deadline;
+            }
+            if ($record === null && ($schedule->status !== 'scheduled' || $schedule->check_in_time !== null || $schedule->check_out_time !== null)) {
+                $issues[] = ['reason' => 'schedule_attendance_missing', 'schedule_id' => $schedule->id];
+            }
+        }
+
         return [
-            'version' => 1,
+            'version' => 2,
             'start_date' => $start,
             'end_date' => $end,
             'employee_id' => $employee->id,
@@ -121,7 +147,23 @@ class PayrollInputs
                 ])->all(),
             'issues' => $issues,
             'seconds' => $seconds,
+            'schedules' => $schedules,
+            'period_ends_at' => $endUtc->toIso8601String(),
+            'unfinished_until' => $unfinishedUntil?->toIso8601String(),
+            'compensation_history' => $this->history->evidence($employee, $basis, $startUtc, $endUtc),
         ];
+    }
+
+    public function confirmationBlocker(array $inputs): ?string
+    {
+        $now = $this->clock->now();
+        if ($now->lt(CarbonImmutable::parse($inputs['period_ends_at']))) {
+            return 'payroll_period_open';
+        }
+
+        return $inputs['unfinished_until'] && $now->lt(CarbonImmutable::parse($inputs['unfinished_until']))
+            ? 'unfinished_scheduled_work'
+            : null;
     }
 
     public function hash(array $inputs): string

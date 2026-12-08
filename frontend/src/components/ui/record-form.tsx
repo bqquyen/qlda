@@ -14,7 +14,7 @@ export interface RecordField {
   required?: boolean;
   min?: number;
   maxLength?: number;
-  options?: { id: number; name: string }[];
+  options?: { id: number | string; name: string }[];
 }
 
 export function RecordForm({ title, fields, save, close }: {

@@ -69,7 +69,7 @@ class PayrollMySqlRaceTest extends TestCase
         $this->assertAudit($row, 'confirmed', 1);
         $this->assertAudit($row, 'paid', 1);
 
-        foreach (['correction', 'leave', 'salary', 'transfer'] as $change) {
+        foreach (['correction', 'leave', 'salary', 'transfer', 'schedule creation', 'schedule change', 'schedule reassignment', 'schedule cancellation'] as $change) {
             foreach ([true, false] as $changeFirst) {
                 $position = $newPosition();
                 $employee = Employee::factory()->for(User::factory()->for($employeeRole))->for($store)->for($position)
@@ -80,6 +80,13 @@ class PayrollMySqlRaceTest extends TestCase
                 $attendance = Attendance::factory()->for($employee)->for($schedule)->for($shift)->create([
                     'check_in_at' => "$day 01:00:00", 'check_out_at' => "$day 02:00:00",
                 ]);
+                $other = null;
+                $extra = null;
+                if (in_array($change, ['schedule change', 'schedule reassignment', 'schedule cancellation'], true)) {
+                    $extra = WorkSchedule::factory()->for($employee)->for($shift)->for($store)
+                        ->create(['work_date' => $period->start_date->copy()->addDays(3)->toDateString()]);
+                    $other = Employee::factory()->for(User::factory()->for($employeeRole))->for($store)->for($position)->create();
+                }
                 $row = $this->actingAs($admin)->postJson('/api/payrolls', array_replace($payload, ['employee_id' => $employee->id]))
                     ->assertCreated()->assertJsonPath('data.total_salary', '20000')->json('data');
                 $confirm = fn () => $this->send($admin->id, 'PATCH', '/api/payrolls/'.$row['id'], [
@@ -103,9 +110,20 @@ class PayrollMySqlRaceTest extends TestCase
                     ]),
                     'salary' => fn () => $this->send($admin->id, 'PATCH', "/api/positions/$position->id", ['hourly_rate' => 30000]),
                     'transfer' => fn () => $this->send($admin->id, 'PATCH', "/api/employees/$employee->id", ['store_id' => $destination->id]),
+                    'schedule creation' => fn () => $this->send($admin->id, 'POST', '/api/work-schedules', [
+                        'employee_id' => $employee->id, 'shift_id' => $shift->id,
+                        'work_date' => $period->start_date->copy()->addDays(3)->toDateString(),
+                    ]),
+                    'schedule change' => fn () => $this->send($admin->id, 'PUT', "/api/work-schedules/$extra->id", [
+                        'work_date' => $period->start_date->copy()->addDays(4)->toDateString(),
+                    ]),
+                    'schedule reassignment' => fn () => $this->send($admin->id, 'PUT', "/api/work-schedules/$extra->id", ['employee_id' => $other->id]),
+                    'schedule cancellation' => fn () => $this->send($admin->id, 'DELETE', "/api/work-schedules/$extra->id", []),
                 };
 
-                $this->race($change, $changeFirst ? $mutation : $confirm, $changeFirst ? $confirm : $mutation, 200, $changeFirst ? 409 : 200);
+                $mutationStatus = $change === 'schedule creation' ? 201 : 200;
+                $this->race($change, $changeFirst ? $mutation : $confirm, $changeFirst ? $confirm : $mutation,
+                    $changeFirst ? $mutationStatus : 200, $changeFirst ? 409 : $mutationStatus);
                 $persisted = Payroll::findOrFail($row['id']);
                 self::assertSame($changeFirst ? 'draft' : 'confirmed', $persisted->status);
                 self::assertSame('20000', $persisted->total_salary);
@@ -123,6 +141,74 @@ class PayrollMySqlRaceTest extends TestCase
                     self::assertSame(1, AuditLog::where('record_id', $leave->id)->where('action', 'leave_requests.approved')->count());
                 }
             }
+        }
+
+        $this->racePunchesAndExchange($admin, $employeeRole, $store, $position, $period, $payload);
+    }
+
+    private function racePunchesAndExchange(User $admin, Role $role, Store $store, Position $position, PayrollPeriod $period, array $payload): void
+    {
+        $day = $period->end_date->toDateString();
+        $following = $period->end_date->copy()->addDay()->toDateString();
+        $shift = Shift::factory()->for($store)->for($position)->create(['start_time' => '22:00:00', 'end_time' => '06:00:00', 'is_active' => true]);
+        $person = fn () => Employee::factory()->for(User::factory()->for($role))->for($store)->for($position)
+            ->create(['hire_date' => $period->start_date->copy()->subMonth()->toDateString(), 'is_active' => true]);
+        $slot = fn (Employee $employee, string $date) => WorkSchedule::factory()->for($employee)->for($shift)->for($store)
+            ->create(['work_date' => $date, 'status' => 'scheduled']);
+        $draft = fn (Employee $employee) => $this->actingAs($admin)->postJson('/api/payrolls', array_replace($payload, [
+            'employee_id' => $employee->id,
+        ]))->assertCreated()->json('data');
+        $confirm = fn (array $row) => $this->send($admin->id, 'PATCH', '/api/payrolls/'.$row['id'], [
+            'status' => 'confirmed', 'review_version' => $row['review_version'],
+        ]);
+
+        foreach ([true, false] as $punchFirst) {
+            $employee = $person();
+            $schedule = $slot($employee, $day);
+            $this->travelTo(CarbonImmutable::parse("$day 22:00:00", 'Asia/Ho_Chi_Minh'));
+            $row = $draft($employee);
+            $punch = fn () => $this->send($employee->user_id, 'POST', "/api/attendances/schedules/$schedule->id/check-in", []);
+            $this->race('check-in vs open period', $punchFirst ? $punch : fn () => $confirm($row),
+                $punchFirst ? fn () => $confirm($row) : $punch, $punchFirst ? 200 : 422, $punchFirst ? 422 : 200);
+            self::assertSame('draft', Payroll::findOrFail($row['id'])->status);
+            self::assertNull($schedule->attendance()->sole()->check_out_at);
+
+            $this->travelTo(CarbonImmutable::parse("$following 06:00:00", 'Asia/Ho_Chi_Minh'));
+            $row = $this->actingAs($admin)->postJson('/api/payrolls', array_replace($payload, ['employee_id' => $employee->id]))
+                ->assertOk()->json('data');
+            $punch = fn () => $this->send($employee->user_id, 'POST', "/api/attendances/schedules/$schedule->id/check-out", []);
+            $this->race('overnight checkout vs confirmation', $punchFirst ? $punch : fn () => $confirm($row),
+                $punchFirst ? fn () => $confirm($row) : $punch, $punchFirst ? 200 : 422, $punchFirst ? 409 : 200);
+            self::assertSame(28800, $schedule->attendance()->sole()->actual_work_seconds);
+            $settled = $this->actingAs($admin)->postJson('/api/payrolls', array_replace($payload, ['employee_id' => $employee->id]))
+                ->assertOk()->json('data');
+            self::assertSame(200, $confirm($settled));
+            $this->assertDatabaseHas('payrolls', ['id' => $row['id'], 'status' => 'confirmed', 'total_salary' => 160000]);
+            $this->assertDatabaseHas('payroll_attendance_allocations', ['attendance_id' => $schedule->attendance()->value('id'), 'payroll_id' => $row['id']]);
+        }
+
+        foreach ([true, false] as $exchangeFirst) {
+            $employee = $person();
+            $peer = $person();
+            $left = $slot($employee, $day);
+            $right = $slot($peer, $following);
+            $this->travelTo(CarbonImmutable::parse("$day 15:00:00", 'Asia/Ho_Chi_Minh'));
+            $id = $this->actingAs($employee->user)->postJson('/api/shift-exchange-requests', [
+                'work_schedule_id' => $left->id, 'target_schedule_id' => $right->id, 'reason' => 'Kiểm thử',
+            ])->assertCreated()->json('data.id');
+            $url = "/api/shift-exchange-requests/$id";
+            $version = $this->actingAs($peer->user)->getJson($url)->assertOk()->json('data.version');
+            $this->patchJson("$url/decision", ['action' => 'accept', 'version' => $version])->assertOk();
+            $version = $this->actingAs($admin)->getJson($url)->assertOk()->json('data.version');
+            $row = $draft($employee);
+            $approve = fn () => $this->send($admin->id, 'PATCH', "$url/decision", [
+                'action' => 'approve', 'version' => $version, 'reason' => 'Kiểm thử',
+            ]);
+            $this->race('exchange vs open period', $exchangeFirst ? $approve : fn () => $confirm($row),
+                $exchangeFirst ? fn () => $confirm($row) : $approve, $exchangeFirst ? 200 : 422, $exchangeFirst ? 422 : 200);
+            self::assertSame($following, $left->refresh()->work_date->toDateString());
+            self::assertSame('draft', Payroll::findOrFail($row['id'])->status);
+            $this->assertAudit(Payroll::findOrFail($row['id']), 'confirmed', 0);
         }
     }
 

@@ -11,6 +11,7 @@ export interface Employee {
   date_of_birth: string | null;
   hire_date: string | null;
   is_active: boolean;
+  pay_basis?: 'hourly' | 'fixed' | null;
   store?: {
     id: number;
     name: string;
@@ -103,6 +104,7 @@ export function useEmployeeMutations() {
     address?: string;
     date_of_birth?: string;
     hire_date?: string;
+    pay_basis?: Employee['pay_basis'];
     is_active?: boolean;
     role_id: number;
   }) => {
@@ -125,6 +127,7 @@ export function useEmployeeMutations() {
       address?: string;
       date_of_birth?: string;
       hire_date?: string;
+      pay_basis?: Employee['pay_basis'];
       is_active?: boolean;
     },
   ) => {

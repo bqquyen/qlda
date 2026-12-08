@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,12 +20,13 @@ import { api, apiError } from '@/lib/api';
 type Period = { id: number; name: string; start_date: string; end_date: string; status: string };
 type Calculation = {
   period_rate: string | null; manual_fixed_amount: string | null; compensation_reason: string | null;
-  adjustment_reason: string | null; issues: { attendance_id?: number; reason: string }[];
+  adjustment_reason: string | null; issues: { attendance_id?: number; schedule_id?: number; reason: string }[];
 };
 type Payslip = {
   id: number; employee_id: number; status: string; payroll_period: Period;
   employee_name: string | null; employee_code: string | null; store_name: string | null; store_id: number | null;
   review_version: string | null; reconciliation_count: number; zero_rate: boolean;
+  period_ends_at: string | null; unfinished_until: string | null; confirmation_blocker?: string | null;
   source_changed?: boolean | null; calculation_inputs?: Calculation | null;
   employee?: { employee_code: string; user?: { name: string } };
   actual_work_seconds: number | null; pay_basis: string | null; hourly_rate: string | null;
@@ -52,8 +53,19 @@ const issues: Record<string, string> = {
   unlinked_attendance: 'Chấm công cũ chưa liên kết lịch',
   ineligible_attendance: 'Chấm công chưa đủ điều kiện',
   missing_historical_compensation: 'Thiếu mức lương đã xác minh cho kỳ',
-  manual_fixed_review_required: 'Cần xác minh và nhập số lương cố định được duyệt',
+  manual_fixed_review_required: 'Cần xác minh và nhập số lương cố định được duyệt do kỳ không trọn tháng hoặc thiếu bằng chứng mức lương đồng nhất',
+  hourly_history_ambiguous: 'Có thay đổi về mức lương giờ hoặc cách tính lương trong kỳ. Cần đối soát trước khi xác nhận.',
+  historical_rate_mismatch: 'Mức lương nhập khác với mức đã xác minh trong lịch sử.',
+  schedule_attendance_missing: 'Ca có trạng thái chấm công nhưng thiếu bản ghi.',
+  payroll_period_open: 'Kỳ lương chưa kết thúc theo giờ Việt Nam.',
+  unfinished_scheduled_work: 'Ca chưa hoàn tất hoặc còn thời gian chấm công ra, kể cả ca qua đêm.',
 };
+function confirmationBlocker(row: Payslip, now: number) {
+  if (row.period_ends_at && Date.parse(row.period_ends_at) > now) return 'payroll_period_open';
+  if (row.unfinished_until && Date.parse(row.unfinished_until) > now) return 'unfinished_scheduled_work';
+  return null;
+}
+
 const duration = (seconds: number | null) => seconds === null ? '—' : `${hours.format(seconds / 3600)} giờ`;
 
 export default function PayrollPage() {
@@ -66,6 +78,11 @@ export default function PayrollPage() {
 }
 
 function Payroll({ role }: { role: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
   const management = role === 'admin';
   const cache = useQueryClient();
   const [periodPage, setPeriodPage] = useState(1);
@@ -171,9 +188,10 @@ function Payroll({ role }: { role: string }) {
                 <TableCell>{row.employee_name ?? row.employee?.user?.name ?? row.employee?.employee_code ?? '—'}</TableCell>
                 <TableCell>{row.payroll_period.name}<p className="text-xs text-muted-foreground">{periodDates(row.payroll_period)}</p></TableCell>
                 <TableCell>{duration(row.actual_work_seconds)}</TableCell>
-                <TableCell>{row.reconciliation_count ? 'Chờ đối soát' : money.format(Number(row.total_salary))}</TableCell>
+                <TableCell>{row.reconciliation_count ? 'Chờ đối soát' : row.status === 'draft' && confirmationBlocker(row, now) ? 'Chưa thể xác nhận' : money.format(Number(row.total_salary))}</TableCell>
                 <TableCell>
                   <Badge variant={row.status === 'paid' ? 'success' : 'secondary'}>{statuses[row.status]}</Badge>
+                  {confirmationBlocker(row, now) && <p className="text-sm text-muted-foreground">{issues[confirmationBlocker(row, now)!]}</p>}
                   {!!row.reconciliation_count && <p className="text-sm text-muted-foreground">Cần đối soát</p>}
                   {row.zero_rate && <p className="text-sm text-muted-foreground">Mức lương 0 ₫</p>}
                 </TableCell>
@@ -182,7 +200,7 @@ function Payroll({ role }: { role: string }) {
                   {row.status === 'draft' && row.payroll_period.status === 'open' && <Button size="sm" variant="outline"
                     onClick={() => { generate.reset(); setDraft({ period: row.payroll_period, row }); }}>Tính lại</Button>}
                   {row.status !== 'paid' && row.payroll_period.status !== 'locked' && <Button size="sm"
-                    disabled={transition.isPending || (row.status === 'draft' && (!row.review_version || row.reconciliation_count > 0))} onClick={() => setChange({
+                    disabled={transition.isPending || (row.status === 'draft' && (!row.review_version || row.reconciliation_count > 0 || Boolean(confirmationBlocker(row, now))))} onClick={() => setChange({
                       reviewVersion: row.review_version,
                       path: `/api/payrolls/${row.id}`, status: row.status === 'draft' ? 'confirmed' : 'paid',
                       label: row.status === 'draft' ? 'Xác nhận bảng lương' : 'Ghi nhận đã thanh toán',
@@ -341,19 +359,20 @@ function SlipDetails({ row }: { row: Payslip }) {
     ['Giờ thực tế đủ điều kiện', duration(row.actual_work_seconds)],
     ['Cách tính', row.pay_basis === 'hourly' ? 'Theo giờ' : row.pay_basis === 'fixed' ? 'Cố định' : '—'],
     ...(row.hourly_rate === null ? [] : [['Đơn giá giờ', money.format(Number(row.hourly_rate))]]),
-    ['Lương', row.reconciliation_count ? 'Chờ đối soát' : money.format(Number(row.base_salary))],
+    ['Lương', row.reconciliation_count ? 'Chờ đối soát' : row.confirmation_blocker ? 'Chưa thể xác nhận' : money.format(Number(row.base_salary))],
     ...(Number(row.overtime_pay) ? [['Tiền tăng ca', money.format(Number(row.overtime_pay))]] : []),
     ['Phụ cấp', money.format(Number(row.allowances))],
     ['Khấu trừ', money.format(Number(row.deductions))],
-    ['Thực nhận', row.reconciliation_count ? 'Chờ đối soát' : money.format(Number(row.total_salary))],
+    ['Thực nhận', row.reconciliation_count ? 'Chờ đối soát' : row.confirmation_blocker ? 'Chưa thể xác nhận' : money.format(Number(row.total_salary))],
   ];
   return <div className="space-y-3">
+    {row.confirmation_blocker && <p role="status">{issues[row.confirmation_blocker]}</p>}
     {row.source_changed && <p role="alert">Dữ liệu nguồn đã thay đổi từ lần tính lương. Kiểm tra lại thông tin.</p>}
     {row.source_changed === null && <p>Không có bản chụp nguồn để đối chiếu bảng lương cũ.</p>}
     {row.zero_rate && <p>Mức lương đã xác minh là 0 ₫.</p>}
     {!!row.calculation_inputs?.issues.length && <ul aria-label="Nội dung cần đối soát" className="list-disc pl-5">
       {row.calculation_inputs.issues.map((issue, index) => <li key={index}>
-        {issues[issue.reason] ?? issue.reason}{issue.attendance_id ? ` (lượt #${issue.attendance_id})` : ''}
+        {issues[issue.reason] ?? issue.reason}{issue.attendance_id ? ` (lượt #${issue.attendance_id})` : issue.schedule_id ? ` (ca #${issue.schedule_id})` : ''}
       </li>)}
     </ul>}
     <dl className="space-y-2">{values.map(([label, value]) => <div key={label} className="flex justify-between gap-4">

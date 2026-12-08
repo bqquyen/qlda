@@ -30,7 +30,7 @@ class Payroll extends Model
 
     protected $hidden = ['calculation_inputs', 'source_hash'];
 
-    protected $appends = ['employee_name', 'employee_code', 'store_name', 'review_version', 'reconciliation_count', 'zero_rate'];
+    protected $appends = ['employee_name', 'employee_code', 'store_name', 'review_version', 'reconciliation_count', 'zero_rate', 'period_ends_at', 'unfinished_until'];
 
     public function getReviewVersionAttribute(): ?string
     {
@@ -43,8 +43,18 @@ class Payroll extends Model
         return hash('sha256', json_encode([
             $this->source_hash, $this->store_id, $inputs['payroll_store_name'], $inputs['period_rate'], $inputs['manual_fixed_amount'],
             $inputs['compensation_reason'], $inputs['adjustment_reason'],
-            array_map(fn ($issue) => [$issue['attendance_id'] ?? null, $issue['reason']], $inputs['issues']), $this->allowances, $this->deductions,
+            array_map(fn ($issue) => [$issue['attendance_id'] ?? null, $issue['schedule_id'] ?? null, $issue['reason']], $inputs['issues']), $this->allowances, $this->deductions,
         ], JSON_THROW_ON_ERROR));
+    }
+
+    public function getPeriodEndsAtAttribute(): ?string
+    {
+        return $this->status === 'draft' ? ($this->calculation_inputs['period_ends_at'] ?? null) : null;
+    }
+
+    public function getUnfinishedUntilAttribute(): ?string
+    {
+        return $this->status === 'draft' ? ($this->calculation_inputs['unfinished_until'] ?? null) : null;
     }
 
     public function getReconciliationCountAttribute(): int

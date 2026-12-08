@@ -129,6 +129,9 @@ class WorkScheduleController extends BaseController
             $schedule = WorkSchedule::lockForUpdate()->findOrFail($schedule->id);
             Gate::authorize('update', $schedule);
 
+            Employee::withTrashed()->whereKey([$schedule->employee_id, $data['employee_id'] ?? $schedule->employee_id])
+                ->orderBy('id')->lockForUpdate()->get();
+
             return $this->assign($request, $data, $schedule);
         }, 3);
 
@@ -142,6 +145,7 @@ class WorkScheduleController extends BaseController
         return DB::transaction(function () use ($schedule) {
             $schedule = WorkSchedule::lockForUpdate()->findOrFail($schedule->id);
             Gate::authorize('delete', $schedule);
+            Employee::withTrashed()->lockForUpdate()->findOrFail($schedule->employee_id);
 
             $this->assertEditable($schedule);
             $schedule->update(['status' => 'cancelled']);

@@ -38,6 +38,9 @@ export function EmployeeForm({ id = 0, onClose }: { id?: number; onClose?: () =>
     ] : []),
     ...(!manager ? [
       { name: 'store_id', label: 'Cửa hàng', required: true, value: row?.store?.id, options: stores.data?.data ?? [] },
+      { name: 'pay_basis', label: 'Cách tính lương', value: row?.pay_basis, options: [
+        { id: 'hourly', name: 'Theo giờ' }, { id: 'fixed', name: 'Cố định theo tháng' },
+      ] },
     ] : []),
     { name: 'position_id', label: 'Chức vụ', required: true, value: row?.position?.id, options: positions.data?.data ?? [] },
     { name: 'employee_code', label: 'Mã nhân viên', required: true, maxLength: 20, value: row?.employee_code },
@@ -49,7 +52,10 @@ export function EmployeeForm({ id = 0, onClose }: { id?: number; onClose?: () =>
   ];
 
   return <RecordForm title={onClose ? undefined : id ? 'Sửa nhân viên' : 'Thêm nhân viên'} fields={fields} close={close} save={(form) => {
+    const basis = form.get('pay_basis');
+    const payBasis: 'hourly' | 'fixed' | null = basis === 'hourly' || basis === 'fixed' ? basis : null;
     const data = {
+      ...(!manager ? { pay_basis: payBasis } : {}),
       name: String(form.get('name')), email: String(form.get('email')),
       position_id: Number(form.get('position_id')), employee_code: String(form.get('employee_code')),
       phone: String(form.get('phone')), address: String(form.get('address')),

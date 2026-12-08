@@ -16,6 +16,7 @@ class Employee extends Model
         'user_id',
         'store_id',
         'position_id',
+        'pay_basis',
         'employee_code',
         'phone',
         'address',
@@ -23,6 +24,8 @@ class Employee extends Model
         'hire_date',
         'is_active',
     ];
+
+    protected $hidden = ['pay_basis'];
 
     protected $casts = [
         'date_of_birth' => 'date',

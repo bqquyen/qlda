@@ -12,7 +12,7 @@ class UpdateEmployeeRequest extends FormRequest
         $user = $this->user();
         $employee = $this->route('employee');
 
-        if (!$user || !$employee) {
+        if (! $user || ! $employee) {
             return false;
         }
 
@@ -39,6 +39,7 @@ class UpdateEmployeeRequest extends FormRequest
             'name' => ['sometimes', 'string', 'max:100'],
             'email' => ['sometimes', 'email', 'max:150', Rule::unique('users', 'email')->ignore($userId)],
             'store_id' => ['sometimes', Rule::exists('stores', 'id')->whereNull('deleted_at')->where('is_active', true)],
+            'pay_basis' => ['sometimes', 'nullable', Rule::in(['hourly', 'fixed'])],
             'position_id' => ['sometimes', Rule::exists('positions', 'id')->whereNull('deleted_at')->where('is_active', true)],
             'employee_code' => ['sometimes', 'string', 'max:20', Rule::unique('employees', 'employee_code')->ignore($employeeId)],
             'phone' => ['sometimes', 'nullable', 'string', 'max:20'],

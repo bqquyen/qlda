@@ -350,3 +350,9 @@ Migration `2026_12_08_000001_add_payroll_calculation_snapshot` thêm cửa hàng
 Bảng `payroll_attendance_allocations` liên kết mỗi lượt được tính với một bảng lương khi xác nhận. Khóa chính theo `attendance_id` ngăn phân bổ lại khi ngày hoặc ca thay đổi. Khóa ngoại giữ lịch sử tham chiếu. Khóa duy nhất `(payroll_period_id, employee_id)` ngăn lặp bản lương trong kỳ. Xác nhận còn kiểm tra giao nhau giữa các kỳ đã xác nhận của cùng nhân viên.
 
 Tạo kỳ khóa hàng vai trò admin để tuần tự hóa kiểm tra chồng ngày. Ghi bảng lương khóa kỳ, nhân viên và bảng lương; khi tính hoặc xác nhận, khóa thêm chức vụ trước khi đọc nguồn. Khóa nhân viên đồng bộ với cập nhật chấm công, duyệt phép và chuyển cửa hàng hiện có. Xác nhận, phân bổ chấm công và audit cùng commit. Đọc chi tiết đối chiếu nguồn với bản chụp và báo chênh lệch mà giữ nguyên số đã xác nhận. Rollback migration xóa metadata và bảng phân bổ, nên dùng bản sao lưu và thử trên schema dùng một lần.
+
+### Phase 5.1 — Lịch sử lương và kiểm tra cuối kỳ
+
+Migration `2026_12_08_000002_add_employee_pay_basis` thêm loại lương có thể bỏ trống cho nhân viên và chỉ mục tra cứu lịch sử trong `audit_logs`. Sự kiện `compensation.observed` lưu trước/sau, thời điểm hiệu lực UTC và người ghi nhận khi tạo hoặc đổi chức vụ, mức lương, loại lương hay trạng thái làm việc. Migration giữ dữ liệu cũ ở trạng thái chưa có bằng chứng. Thao tác xác minh xác lập dữ liệu từ ngày thực hiện.
+
+Bản chụp lương phiên bản 2 lưu lịch phân công, mốc kết thúc kỳ, mốc chờ ca chưa hoàn tất và chứng cứ lương liên quan. Xác nhận khóa kỳ, nhân viên, bảng lương và chức vụ trước khi đọc nguồn. Các thao tác phân công, chuyển người và hủy lịch khóa hàng lịch khi có sẵn rồi khóa những nhân viên liên quan theo thứ tự ID. Các thay đổi nguồn sau xác nhận được phát hiện khi đọc chi tiết; bản chụp và số tiền đã chốt được giữ nguyên. Bản nháp phiên bản 1 cần tính lại. Bản đã xác nhận trước đây tiếp tục đối chiếu bằng định dạng bản chụp tương ứng.

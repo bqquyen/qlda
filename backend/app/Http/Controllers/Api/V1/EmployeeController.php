@@ -8,6 +8,7 @@ use App\Http\Resources\EmployeeResource;
 use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\CompensationHistory;
 use App\Support\AssignmentReferences;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -25,6 +26,8 @@ class EmployeeController extends BaseController
         Gate::authorize('viewAny', Employee::class);
         $filters = $request->validate([
             'search' => ['sometimes', 'nullable', 'string', 'max:150'],
+            'base_salary' => ['prohibited'],
+            'hourly_rate' => ['prohibited'],
             'store_id' => ['sometimes', 'integer'],
             'position_id' => ['sometimes', 'integer'],
             'sort' => ['sometimes', Rule::in(['name', 'employee_code', 'hire_date', 'created_at', 'id'])],
@@ -70,21 +73,25 @@ class EmployeeController extends BaseController
         return $this->successResponse($roles->orderBy('name')->get());
     }
 
-    public function store(StoreEmployeeRequest $request)
+    public function store(StoreEmployeeRequest $request, CompensationHistory $history)
     {
         Gate::authorize('create', Employee::class);
+        abort_if($request->has('pay_basis') && ! $request->user()->isAdmin(), 403);
         $data = $request->validated();
         if ($request->user()->isManager()) {
             abort_unless((int) $data['store_id'] === $request->user()->employee?->store_id
                 && Role::findOrFail($data['role_id'])->slug === 'employee', 403);
         }
 
-        $employee = DB::transaction(function () use ($data) {
+        $employee = DB::transaction(function () use ($data, $request, $history) {
             AssignmentReferences::lockStore($data['store_id']);
             AssignmentReferences::lockPosition($data['position_id']);
             $user = User::create(Arr::only($data, ['name', 'email', 'password', 'role_id']));
 
-            return $user->employee()->create(Arr::except($data, ['name', 'email', 'password', 'role_id']));
+            $employee = $user->employee()->create(Arr::except($data, ['name', 'email', 'password', 'role_id']));
+            $history->employee($employee->refresh(), $request);
+
+            return $employee;
         });
 
         return $this->successResponse(new EmployeeResource($employee->load(self::RELATIONS)), 201);
@@ -97,9 +104,10 @@ class EmployeeController extends BaseController
         return $this->successResponse(new EmployeeResource($employee->load(self::RELATIONS)));
     }
 
-    public function update(UpdateEmployeeRequest $request, Employee $employee)
+    public function update(UpdateEmployeeRequest $request, Employee $employee, CompensationHistory $history)
     {
-        DB::transaction(function () use ($request, $employee) {
+        abort_if($request->has('pay_basis') && ! $request->user()->isAdmin(), 403);
+        DB::transaction(function () use ($request, $employee, $history) {
             $employee = Employee::lockForUpdate()->findOrFail($employee->id);
             Gate::authorize('update', $employee);
             $data = $request->validated();
@@ -107,6 +115,7 @@ class EmployeeController extends BaseController
                 abort_unless($employee->user?->isEmployee(), 403);
                 unset($data['store_id']);
             }
+            $before = $history->employeeState($employee);
             $employee->fill(Arr::except($data, ['name', 'email']));
             if ($employee->isDirty('store_id') && $employee->workSchedules()->where('status', 'scheduled')->exists()) {
                 throw ValidationException::withMessages(['store_id' => 'Hãy hủy lịch làm việc trước khi chuyển cửa hàng.']);
@@ -126,21 +135,26 @@ class EmployeeController extends BaseController
                 $user?->revokeBrowserSessions();
             }
             $employee->save();
+            if ($employee->wasChanged(['position_id', 'pay_basis', 'hire_date', 'is_active']) || $request->has('pay_basis')) {
+                $history->employee($employee, $request, $before);
+            }
         }, 3);
 
         return $this->show($employee->refresh());
     }
 
-    public function destroy(Employee $employee)
+    public function destroy(Employee $employee, CompensationHistory $history)
     {
-        DB::transaction(function () use ($employee) {
+        DB::transaction(function () use ($employee, $history) {
             $employee = Employee::lockForUpdate()->findOrFail($employee->id);
             Gate::authorize('delete', $employee);
             if ($employee->workSchedules()->where('status', 'scheduled')->exists()) {
                 throw ValidationException::withMessages(['employee' => 'Hãy hủy lịch làm việc trước khi xóa nhân viên.']);
             }
             abort_if($employee->user_id === request()->user()->id, 422);
+            $before = $history->employeeState($employee);
             $employee->delete();
+            $history->employee($employee, request(), $before);
             $user = User::lockForUpdate()->find($employee->user_id);
             $user?->revokeBrowserSessions();
             $user?->delete();

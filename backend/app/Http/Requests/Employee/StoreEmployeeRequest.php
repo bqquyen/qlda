@@ -10,6 +10,7 @@ class StoreEmployeeRequest extends FormRequest
     public function authorize(): bool
     {
         $user = $this->user();
+
         return $user && ($user->isAdmin() || $user->isManager());
     }
 
@@ -20,6 +21,7 @@ class StoreEmployeeRequest extends FormRequest
             'email' => ['required', 'email', 'max:150', 'unique:users,email'],
             'password' => ['required', 'string', 'min:8'],
             'store_id' => ['required', Rule::exists('stores', 'id')->whereNull('deleted_at')->where('is_active', true)],
+            'pay_basis' => ['sometimes', 'nullable', Rule::in(['hourly', 'fixed'])],
             'position_id' => ['required', Rule::exists('positions', 'id')->whereNull('deleted_at')->where('is_active', true)],
             'employee_code' => ['required', 'string', 'max:20', 'unique:employees,employee_code'],
             'phone' => ['nullable', 'string', 'max:20'],
@@ -50,5 +52,4 @@ class StoreEmployeeRequest extends FormRequest
             'role_id.exists' => 'Vai trò không tồn tại.',
         ];
     }
-
 }

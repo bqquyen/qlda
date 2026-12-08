@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Position;
 
+use App\Rules\WholeVnd;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -19,8 +20,8 @@ class UpdatePositionRequest extends FormRequest
         return [
             'name' => ['sometimes', 'string', 'max:100', Rule::unique('positions', 'name')->ignore($positionId)],
             'code' => ['sometimes', 'string', 'max:20', Rule::unique('positions', 'code')->ignore($positionId)],
-            'base_salary' => ['sometimes', 'numeric', 'min:0'],
-            'hourly_rate' => ['sometimes', 'numeric', 'min:0'],
+            'base_salary' => ['sometimes', new WholeVnd],
+            'hourly_rate' => ['sometimes', new WholeVnd],
             'description' => ['sometimes', 'nullable', 'string', 'max:255'],
             'is_active' => ['sometimes', 'boolean'],
         ];

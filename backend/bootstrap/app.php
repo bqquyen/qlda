@@ -1,5 +1,8 @@
 <?php
 
+use App\Http\Middleware\CheckStoreAccess;
+use App\Http\Middleware\EnsureRole;
+use App\Rules\WholeVnd;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -14,8 +17,13 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
-            'role' => \App\Http\Middleware\EnsureRole::class,
-            'store.access' => \App\Http\Middleware\CheckStoreAccess::class,
+            'role' => EnsureRole::class,
+            'store.access' => CheckStoreAccess::class,
+        ]);
+
+        $middleware->trimStrings(except: WholeVnd::FIELDS);
+        $middleware->convertEmptyStringsToNull(except: [
+            fn (Request $request) => $request->is('api/payrolls', 'api/positions', 'api/positions/*'),
         ]);
 
         $middleware->api(prepend: ['web']);

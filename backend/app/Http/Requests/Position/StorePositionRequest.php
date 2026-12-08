@@ -2,8 +2,8 @@
 
 namespace App\Http\Requests\Position;
 
+use App\Rules\WholeVnd;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class StorePositionRequest extends FormRequest
 {
@@ -17,8 +17,8 @@ class StorePositionRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:100', 'unique:positions,name'],
             'code' => ['required', 'string', 'max:20', 'unique:positions,code'],
-            'base_salary' => ['required', 'numeric', 'min:0'],
-            'hourly_rate' => ['required', 'numeric', 'min:0'],
+            'base_salary' => ['required', new WholeVnd],
+            'hourly_rate' => ['required', new WholeVnd],
             'description' => ['nullable', 'string', 'max:255'],
             'is_active' => ['boolean'],
         ];

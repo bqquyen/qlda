@@ -36,6 +36,7 @@ class PayrollReportsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->travelTo(now()->parse('2027-01-02T12:00:00+07:00'));
         $this->store = Store::factory()->create();
         $this->otherStore = Store::factory()->create();
         $this->admin = $this->person('admin');
@@ -59,6 +60,7 @@ class PayrollReportsTest extends TestCase
         $this->assertDatabaseHas('payroll_attendance_allocations', ['attendance_id' => $night->id, 'payroll_id' => $draft['id']]);
         $this->assertDatabaseHas('payrolls', ['id' => $draft['id'], 'hourly_rate' => 600, 'total_salary' => 1]);
 
+        $this->travelTo(now()->parse('2027-02-02T12:00:00+07:00'));
         $january = $this->postJson('/api/payroll-periods', ['name' => 'January', 'start_date' => '2027-01-01', 'end_date' => '2027-01-31'])
             ->assertCreated()->json('data.id');
         $this->postJson('/api/payroll-periods', ['name' => 'Overlap', 'start_date' => '2027-01-31', 'end_date' => '2027-02-02'])
@@ -96,6 +98,7 @@ class PayrollReportsTest extends TestCase
 
     public function test_fixed_monthly_ignores_hours_and_leave_and_manual_adjustment_is_audited(): void
     {
+        $this->verifyFixedHistory(4300000);
         $this->leave('2026-12-20');
         $this->record('2026-12-19', '2026-12-19 01:00:00', '2026-12-19 02:30:00', ['overtime_minutes' => 900]);
         $payload = ['pay_basis' => 'fixed', 'period_rate' => 4300000, 'allowances' => 5000, 'deductions' => 1000];
@@ -112,10 +115,14 @@ class PayrollReportsTest extends TestCase
     #[DataProvider('manualFixedCases')]
     public function test_fixed_compensation_needs_explicit_review_for_partial_month_or_employment(string $case): void
     {
+        $this->verifyFixedHistory(4000000);
         if ($case === 'short_period') {
             $this->period->update(['end_date' => '2026-12-20']);
         } else {
-            $this->worker->employee->update($case === 'join' ? ['hire_date' => '2026-12-15'] : ['is_active' => false]);
+            $this->travelTo(now()->parse('2026-12-15T08:00:00+07:00'));
+            $this->patchJson('/api/employees/'.$this->worker->employee->id,
+                $case === 'join' ? ['hire_date' => '2026-12-15'] : ['is_active' => false])->assertOk();
+            $this->travelTo(now()->parse('2027-01-02T12:00:00+07:00'));
         }
 
         $draft = $this->draft(['pay_basis' => 'fixed', 'period_rate' => 4000000])->assertCreated()
@@ -134,6 +141,7 @@ class PayrollReportsTest extends TestCase
 
     public function test_known_fixed_rate_or_basis_change_requires_an_audited_manual_amount(): void
     {
+        $this->verifyFixedHistory(4000000);
         $first = $this->draft(['pay_basis' => 'fixed', 'period_rate' => 4000000])->assertCreated()->json('data');
         $this->worker->employee->position->update(['base_salary' => 5000000]);
         $this->transition($first)->assertConflict();
@@ -153,6 +161,7 @@ class PayrollReportsTest extends TestCase
         $legacy = PayrollPeriod::create([
             'name' => 'Imported overlapping period', 'start_date' => '2026-12-31', 'end_date' => '2027-01-06', 'status' => 'open',
         ]);
+        $this->travelTo(now()->parse('2027-01-08T12:00:00+07:00'));
         $overlap = $this->draft(['payroll_period_id' => $legacy->id])->assertCreated()->json('data');
         $this->transition($overlap)->assertUnprocessable();
         $this->assertDatabaseHas('payrolls', ['id' => $overlap['id'], 'status' => 'draft']);
@@ -225,7 +234,7 @@ class PayrollReportsTest extends TestCase
         $manager = $this->person('manager', $this->store);
         $otherManager = $this->person('manager', $this->otherStore);
         $colleague = $this->person('employee', $this->store);
-        $draft = $this->draft(['pay_basis' => 'fixed', 'period_rate' => 44000])->assertCreated()->json('data');
+        $draft = $this->draft(['pay_basis' => 'fixed', 'period_rate' => null, 'manual_fixed_amount' => 44000])->assertCreated()->json('data');
         $url = '/api/payrolls/'.$draft['id'];
         $report = '/api/reports/stats?start_date=2026-12-04&end_date=2026-12-05';
         $this->getJson($report)->assertOk()->assertJsonPath('data.payroll.confirmed', '0');
@@ -287,6 +296,16 @@ class PayrollReportsTest extends TestCase
             ->assertJsonPath('data.series.2.scheduled', 1)->assertJsonPath('data.series.2.completed', 0)
             ->assertJsonPath('data.series.3.scheduled', 0)->assertJsonPath('data.leaves.approved', 1);
         $this->getJson('/api/reports/stats?start_date=2026-12-07&end_date=2026-12-04')->assertUnprocessable();
+    }
+
+    private function verifyFixedHistory(int $salary): void
+    {
+        $this->travelTo(now()->parse('2026-10-01T00:00:00+07:00'));
+        $this->patchJson('/api/positions/'.$this->worker->employee->position_id, [
+            'base_salary' => $salary, 'hourly_rate' => 25000,
+        ])->assertOk();
+        $this->patchJson('/api/employees/'.$this->worker->employee->id, ['pay_basis' => 'fixed'])->assertOk();
+        $this->travelTo(now()->parse('2027-01-02T12:00:00+07:00'));
     }
 
     private function draft(array $values = []): TestResponse

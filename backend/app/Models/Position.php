@@ -20,6 +20,8 @@ class Position extends Model
         'is_active',
     ];
 
+    protected $hidden = ['base_salary', 'hourly_rate'];
+
     protected $casts = [
         'base_salary' => 'decimal:0',
         'hourly_rate' => 'decimal:0',

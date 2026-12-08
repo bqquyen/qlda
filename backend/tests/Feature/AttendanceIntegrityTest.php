@@ -143,7 +143,15 @@ class AttendanceIntegrityTest extends TestCase
         $this->postJson("/api/shifts/$night->shift_id/deactivate")->assertUnprocessable();
         $this->putJson($employeePath, ['is_active' => false])->assertOk();
         $this->patchJson($this->path($night).'/correction', $this->payload($night, '03T22:00:00', '04T06:00:00'))->assertOk();
-        $this->assertDatabaseCount('audit_logs', 1);
+        $this->assertDatabaseCount('audit_logs', 2);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'attendance.corrected', 'table_name' => 'attendances',
+            'record_id' => $night->attendance()->value('id'), 'user_id' => $this->admin->id,
+        ]);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'compensation.observed', 'table_name' => 'employees',
+            'record_id' => $this->worker->employee->id, 'user_id' => $this->admin->id,
+        ]);
         $this->putJson($employeePath, ['store_id' => $destination->id])->assertOk();
         $this->postJson("/api/shifts/$night->shift_id/deactivate")->assertOk();
     }

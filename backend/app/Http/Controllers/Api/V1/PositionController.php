@@ -6,12 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Position\StorePositionRequest;
 use App\Http\Requests\Position\UpdatePositionRequest;
 use App\Http\Resources\PositionResource;
-use App\Models\Employee;
 use App\Models\Position;
+use App\Models\Shift;
+use App\Rules\WholeVnd;
+use App\Services\CompensationHistory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 
 class PositionController extends Controller
@@ -25,9 +27,16 @@ class PositionController extends Controller
     public function index(Request $request)
     {
         Gate::authorize('viewAny', Position::class);
+        $admin = $request->user()->isAdmin();
+        $sorts = ['name', 'created_at', 'id', 'employees_count', 'code'];
+        if ($admin) {
+            $sorts = [...$sorts, 'base_salary', 'hourly_rate'];
+        }
         $request->validate([
             'search' => ['sometimes', 'nullable', 'string', 'max:150'],
-            'sort' => ['sometimes', Rule::in(['name', 'created_at', 'id', 'employees_count', 'code', 'base_salary', 'hourly_rate'])],
+            'base_salary' => ['prohibited'],
+            'hourly_rate' => ['prohibited'],
+            'sort' => ['sometimes', Rule::in($sorts)],
             'direction' => ['sometimes', Rule::in(['asc', 'desc'])],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
         ]);
@@ -65,19 +74,20 @@ class PositionController extends Controller
         ]);
     }
 
-    public function store(StorePositionRequest $request)
+    public function store(StorePositionRequest $request, CompensationHistory $history)
     {
         DB::beginTransaction();
         try {
             $position = Position::create([
                 'name' => $request->name,
                 'code' => $request->code,
-                'base_salary' => $request->base_salary,
-                'hourly_rate' => $request->hourly_rate,
-                'description' => $request->description,
+                'base_salary' => WholeVnd::canonical($request->base_salary),
+                'hourly_rate' => WholeVnd::canonical($request->hourly_rate),
+                'description' => $request->description === '' ? null : $request->description,
                 'is_active' => $request->boolean('is_active', true),
             ]);
 
+            $history->position($position, $request);
             DB::commit();
 
             return response()->json([
@@ -86,7 +96,7 @@ class PositionController extends Controller
             ], 201);
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error('Create position failed: ' . $e->getMessage());
+            Log::error('Create position failed: '.$e->getMessage());
 
             return response()->json([
                 'message' => 'Tạo chức vụ thất bại.',
@@ -106,19 +116,24 @@ class PositionController extends Controller
         ]);
     }
 
-    public function update(UpdatePositionRequest $request, Position $position)
+    public function update(UpdatePositionRequest $request, Position $position, CompensationHistory $history)
     {
         DB::beginTransaction();
         try {
+            $position = Position::lockForUpdate()->findOrFail($position->id);
+            $before = $history->positionState($position);
             $position->update([
                 'name' => $request->name ?? $position->name,
                 'code' => $request->code ?? $position->code,
-                'base_salary' => $request->base_salary ?? $position->base_salary,
-                'hourly_rate' => $request->hourly_rate ?? $position->hourly_rate,
-                'description' => $request->has('description') ? $request->description : $position->description,
+                'base_salary' => $request->has('base_salary') ? WholeVnd::canonical($request->base_salary) : $position->base_salary,
+                'hourly_rate' => $request->has('hourly_rate') ? WholeVnd::canonical($request->hourly_rate) : $position->hourly_rate,
+                'description' => $request->has('description') ? ($request->description === '' ? null : $request->description) : $position->description,
                 'is_active' => $request->has('is_active') ? $request->boolean('is_active') : $position->is_active,
             ]);
 
+            if ($position->wasChanged(['base_salary', 'hourly_rate']) || $request->has(['base_salary', 'hourly_rate'])) {
+                $history->position($position, $request, $before);
+            }
             DB::commit();
 
             return response()->json([
@@ -127,7 +142,7 @@ class PositionController extends Controller
             ]);
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error('Update position failed: ' . $e->getMessage());
+            Log::error('Update position failed: '.$e->getMessage());
 
             return response()->json([
                 'message' => 'Cập nhật chức vụ thất bại.',
@@ -140,7 +155,7 @@ class PositionController extends Controller
     {
         return DB::transaction(function () use ($position) {
             $position = Position::lockForUpdate()->findOrFail($position->id);
-            if ($position->employees()->exists() || \App\Models\Shift::where('position_id', $position->id)->exists()) {
+            if ($position->employees()->exists() || Shift::where('position_id', $position->id)->exists()) {
                 return response()->json([
                     'message' => 'Không thể xóa khi còn nhân viên hoặc ca làm liên kết.',
                 ], 400);
