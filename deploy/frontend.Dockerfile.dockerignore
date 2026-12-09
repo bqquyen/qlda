@@ -1,0 +1,8 @@
+**
+!frontend/src/**
+!frontend/public/**
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/next.config.ts
+!frontend/postcss.config.mjs
+!frontend/tsconfig.json

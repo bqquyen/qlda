@@ -22,12 +22,7 @@ class DemoSeeder extends Seeder
 {
     public function run(): void
     {
-        $database = DB::connection()->getDatabaseName();
-        if (! app()->environment('local', 'testing') || DB::connection()->getDriverName() !== 'sqlite'
-            || ! preg_match('~^/tmp/qlda-phase6-demo\.[a-zA-Z0-9]+/demo\.sqlite$~', realpath($database) ?: '')
-            || User::query()->exists()) {
-            throw new LogicException('Use a freshly migrated disposable SQLite database as described in docs/demo.md.');
-        }
+        $this->validateDatabase();
 
         $now = CarbonImmutable::now(config('attendance.timezone'));
         $previousClock = CarbonImmutable::getTestNow();
@@ -38,7 +33,17 @@ class DemoSeeder extends Seeder
         }
     }
 
-    private function seedDemo(CarbonImmutable $now): void
+    protected function validateDatabase(): void
+    {
+        $database = DB::connection()->getDatabaseName();
+        if (! app()->environment('local', 'testing') || DB::connection()->getDriverName() !== 'sqlite'
+            || ! preg_match('~^/tmp/qlda-phase6-demo\.[a-zA-Z0-9]+/demo\.sqlite$~', realpath($database) ?: '')
+            || User::query()->exists()) {
+            throw new LogicException('Use a freshly migrated disposable SQLite database as described in docs/demo.md.');
+        }
+    }
+
+    protected function seedDemo(CarbonImmutable $now): void
     {
         $month = $now->startOfMonth()->subMonth();
         CarbonImmutable::setTestNow($month->subDay()->setTime(12, 0));

@@ -1,0 +1,41 @@
+map ${DEPLOY_SCHEME} $app_https {
+    default "";
+    https on;
+}
+
+server {
+    listen 8080 default_server;
+    server_name _;
+    return 404;
+}
+
+server {
+    listen 8080;
+    server_name ${DEPLOY_HOST};
+    resolver 127.0.0.11 valid=5s ipv6=off;
+
+    location ~ ^/(api(?:/|$)|sanctum/csrf-cookie$|up$) {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /app/public/index.php;
+        fastcgi_param SCRIPT_NAME /index.php;
+        fastcgi_param HTTPS $app_https if_not_empty;
+        # Ignore client-supplied forwarding headers. Cloudflare supplies the HTTPS edge.
+        fastcgi_param HTTP_X_FORWARDED_FOR "";
+        fastcgi_param HTTP_X_FORWARDED_HOST "";
+        fastcgi_param HTTP_X_FORWARDED_PROTO "";
+        fastcgi_param HTTP_FORWARDED "";
+        set $php_backend backend:9000;
+        fastcgi_pass $php_backend;
+    }
+
+    location / {
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Proto ${DEPLOY_SCHEME};
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_buffering off;
+        set $node_frontend frontend:3000;
+        proxy_pass http://$node_frontend;
+    }
+}

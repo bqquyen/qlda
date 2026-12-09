@@ -120,3 +120,9 @@ Xem chi tiết tại `docs/IMPLEMENTATION_PLAN.md`.
 ## Giấy phép
 
 Trong nội bộ dự án A Choén.
+
+## Local production deployment and demo
+
+Use the separate Phase 7 Compose deployment for a production build at
+`http://localhost:8077`. The [deployment guide](docs/deployment.md) includes setup,
+synthetic demo accounts, backup and restore, and the optional public HTTPS demo.

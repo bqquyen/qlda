@@ -1,0 +1,15 @@
+**
+!backend/app/**
+!backend/bootstrap/app.php
+!backend/bootstrap/providers.php
+!backend/config/**
+!backend/database/migrations/**
+!backend/database/factories/**
+!backend/database/seeders/**
+!backend/public/index.php
+!backend/resources/views/**
+!backend/routes/**
+!backend/artisan
+!backend/composer.json
+!backend/composer.lock
+!deploy/Phase7DemoSeeder.php

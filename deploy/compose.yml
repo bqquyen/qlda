@@ -1,0 +1,119 @@
+name: qlda-phase7
+
+x-backend-build: &backend-build
+  context: ..
+  dockerfile: deploy/backend.Dockerfile
+
+x-backend-env: &backend-env
+  APP_ENV: production
+  APP_DEBUG: "false"
+  APP_KEY: ${DEPLOY_APP_KEY:?Set DEPLOY_APP_KEY in deploy/.env}
+  DB_CONNECTION: mysql
+  DB_HOST: mysql
+  DB_DATABASE: qlda_phase7_demo
+  DB_USERNAME: qlda_phase7
+  DB_PASSWORD: ${DEPLOY_DB_PASSWORD:?Set DEPLOY_DB_PASSWORD in deploy/.env}
+  SESSION_DRIVER: database
+  SESSION_COOKIE: qlda_phase7_session
+  SESSION_SECURE_COOKIE: ${DEPLOY_SECURE_COOKIE:-false}
+  SESSION_SAME_SITE: lax
+  CACHE_STORE: database
+  QUEUE_CONNECTION: sync
+  MAIL_MAILER: log
+  LOG_CHANNEL: stderr
+
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DEPLOY_DB_ROOT_PASSWORD:?Set DEPLOY_DB_ROOT_PASSWORD in deploy/.env}
+      MYSQL_DATABASE: qlda_phase7_demo
+      MYSQL_USER: qlda_phase7
+      MYSQL_PASSWORD: ${DEPLOY_DB_PASSWORD:?Set DEPLOY_DB_PASSWORD in deploy/.env}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks: [database]
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -u \"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -e 'SELECT 1' >/dev/null"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+
+  backend:
+    build:
+      <<: *backend-build
+      target: runtime
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      APP_URL: ${DEPLOY_ORIGIN:-http://localhost:8077}
+      FRONTEND_URL: ${DEPLOY_ORIGIN:-http://localhost:8077}
+      SANCTUM_STATEFUL_DOMAINS: ${DEPLOY_AUTHORITY:-localhost:8077}
+    networks: [app, database]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  seed:
+    profiles: [tools]
+    build:
+      <<: *backend-build
+      target: seed
+    environment:
+      <<: *backend-env
+      DEPLOY_DEMO_PASSWORD: ${DEPLOY_DEMO_PASSWORD:-}
+    networks: [database]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    command: ["php", "artisan", "db:seed", "--class=Phase7DemoSeeder", "--force"]
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: deploy/frontend.Dockerfile
+    restart: unless-stopped
+    networks: [app]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+
+  proxy:
+    image: nginx:alpine
+    restart: unless-stopped
+    environment:
+      DEPLOY_HOST: ${DEPLOY_HOST:-localhost}
+      DEPLOY_SCHEME: ${DEPLOY_SCHEME:-http}
+      NGINX_ENVSUBST_FILTER: ^DEPLOY_
+    ports:
+      - "127.0.0.1:${DEPLOY_PORT:-8077}:8080"
+    volumes:
+      - ./nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+    networks: [app]
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header=\"Host: $$DEPLOY_HOST\" http://127.0.0.1:8080/up"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+networks:
+  app:
+  database:
+    internal: true
+
+volumes:
+  mysql_data:
+    name: qlda-phase7_mysql_${DEPLOY_DATA_SLOT:-demo}
