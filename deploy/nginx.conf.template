@@ -1,3 +1,5 @@
+server_names_hash_bucket_size 128;
+
 map ${DEPLOY_SCHEME} $app_https {
     default "";
     https on;
