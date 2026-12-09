@@ -71,20 +71,7 @@ class DashboardController extends BaseController
         $clock->applyStatus($reconciliation, 'requires_reconciliation', $now);
         $clock->applyStatus($missingCheckout, 'missing_checkout', $now);
 
-        $upcoming = $this->dateRange($schedules, $today, $today->addDays(6))
-            ->with(['shift:id,name,start_time,end_time', 'store:id,name', 'employee:id,user_id', 'employee.user:id,name'])
-            ->orderBy('work_schedules.work_date')
-            ->orderBy(Shift::select('start_time')->whereColumn('shifts.id', 'work_schedules.shift_id'))
-            ->orderBy('work_schedules.id')->limit(6)->get()->map(fn (WorkSchedule $schedule) => [
-                'id' => $schedule->id,
-                'date' => $schedule->work_date->toDateString(),
-                'shift' => $schedule->shift->name,
-                'starts_at' => substr($schedule->shift->start_time, 0, 5),
-                'ends_at' => substr($schedule->shift->end_time, 0, 5),
-                'overnight' => $schedule->shift->end_time < $schedule->shift->start_time,
-                'store' => $schedule->store?->name,
-                'employee' => $management ? $schedule->employee?->user?->name : null,
-            ]);
+        $upcoming = $this->upcomingShifts($schedules, $today, $now, $clock, $management);
 
         $leave = $scope->scope(LeaveRequest::query(), $user);
         $exchange = $scope->scope(ShiftExchangeRequest::query(), $user);
@@ -115,6 +102,47 @@ class DashboardController extends BaseController
             ...($user->isAdmin() ? ['payroll_period' => $this->latestPeriod()] : []),
             ...($user->isEmployee() ? ['latest_payslip' => $this->latestPayslip($user, $payrollPolicy)] : []),
         ]);
+    }
+
+    private function upcomingShifts(
+        Builder $schedules,
+        CarbonImmutable $today,
+        CarbonImmutable $now,
+        AttendanceClock $clock,
+        bool $management,
+    ): array {
+        $timezone = config('attendance.timezone');
+        $candidates = $this->dateRange($schedules, $today->subDay(), $today->addDays(6))
+            ->with(['shift:id,name,start_time,end_time', 'attendance', 'store:id,name', 'employee:id,user_id', 'employee.user:id,name'])
+            ->orderBy('work_schedules.work_date')
+            ->orderBy(Shift::withTrashed()->select('start_time')->whereColumn('shifts.id', 'work_schedules.shift_id'))
+            ->orderBy('work_schedules.id');
+
+        $upcoming = [];
+        foreach ($candidates->lazy(100) as $schedule) {
+            [$start, $end] = $clock->interval($schedule);
+            if ($end->lte($now)) {
+                continue;
+            }
+
+            $start = $start->setTimezone($timezone);
+            $end = $end->setTimezone($timezone);
+            $upcoming[] = [
+                'id' => $schedule->id,
+                'date' => $schedule->work_date->toDateString(),
+                'shift' => $schedule->shift->name,
+                'starts_at' => $start->format('H:i'),
+                'ends_at' => $end->format('H:i'),
+                'overnight' => ! $start->isSameDay($end),
+                'store' => $schedule->store?->name,
+                'employee' => $management ? $schedule->employee?->user?->name : null,
+            ];
+            if (count($upcoming) === 6) {
+                break;
+            }
+        }
+
+        return $upcoming;
     }
 
     private function dateRange(Builder $query, CarbonImmutable $from, CarbonImmutable $through): Builder
